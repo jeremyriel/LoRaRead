@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>/* served under a path such as /loraread: make relative URLs resolve */ if (!location.pathname.endsWith("/")) location.replace(location.pathname + "/" + location.search + location.hash);</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ui-version" content="__UI_VERSION__">
+<title>LoRaRead</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='5' fill='%2367e8a5'/><path d='M7 9a13 13 0 0 0 0 14M25 9a13 13 0 0 1 0 14M11 12a7 7 0 0 0 0 8M21 12a7 7 0 0 1 0 8' stroke='%2367e8a5' stroke-width='2' fill='none' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="static/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><circle cx="16" cy="16" r="4.5" fill="currentColor"/><path d="M7 9a13 13 0 0 0 0 14M25 9a13 13 0 0 1 0 14M11 12a7 7 0 0 0 0 8M21 12a7 7 0 0 1 0 8" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+    <span>LoRaRead</span>
+  </div>
+  <div id="radioPill" class="pill" title="Radio connection">radio: …</div>
+  <div class="spacer"></div>
+  <div class="modebox">
+    <div class="seg" id="autoModeSeg" title="What happens to incoming DMs while nobody is in manual control">
+      <button data-mode="auto">Auto-reply</button>
+      <button data-mode="llm">LLM</button>
+      <button data-mode="off">Log only</button>
+    </div>
+    <button id="filterTag" class="filter-tag hidden" type="button" title="Automatic replies are limited by Settings → Replies → Reply to">★ only</button>
+    <button id="manualBtn" class="btn manual-btn">Take manual control</button>
+    <span id="manualTimer" class="timer hidden"></span>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="dashboard" class="active">Dashboard</button>
+  <button data-tab="messages">Messages <span id="unreadBadge" class="badge hidden">0</span></button>
+  <button data-tab="llm">LLM <span id="llmBadge" class="badge hidden">0</span></button>
+  <button data-tab="nodes">Nodes</button>
+  <button data-tab="graph">Network</button>
+  <button data-tab="map">Map</button>
+  <button data-tab="export">Export</button>
+  <button data-tab="settings">Settings</button>
+  <button data-tab="radio">Radio</button>
+  <button data-tab="flash">Flash</button>
+  <button data-tab="about">About</button>
+</nav>
+
+<div id="alertBar" class="alertbar hidden"></div>
+
+<main>
+  <!-- DASHBOARD -->
+  <section id="tab-dashboard" class="tab active">
+    <div id="uiRefresh" class="ui-refresh" role="status">
+      <span id="uiRefreshText">Page looks out of date? Press <kbd>Ctrl</kbd>+<kbd>F5</kbd> to reload it fresh.</span>
+      <button class="btn small" id="uiRefreshBtn" title="Reload this page (same as Ctrl+F5 here)">Reload</button>
+    </div>
+    <div class="grid cards" id="statCards"></div>
+    <div class="grid two">
+      <div class="panel">
+        <h3>This radio</h3>
+        <dl id="radioInfo" class="kv"></dl>
+        <h4>Coverage gaps <span class="muted small">(times LoRaRead could not hear the radio, so DMs may be missing)</span></h4>
+        <div id="gapList" class="small"></div>
+        <div id="setupNeeded" class="callout bad hidden">
+          <b>Region not set:</b> the radio will not transmit or receive until you choose a region.
+          <button class="btn small primary" id="goSetup">Open Quick setup</button>
+        </div>
+        <div id="noDevice" class="callout hidden">
+          <b>No radio connected.</b> Plug in the Heltec V3 over USB. If it is new, flash Meshtastic first:
+          open <a href="https://flasher.meshtastic.org" target="_blank" rel="noopener">flasher.meshtastic.org</a>
+          in Chrome/Edge, choose <i>Heltec V3</i>, flash, then set the region on the Radio tab.
+          <button class="btn small" type="button" data-goto="flash">Open the flashing guide</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h3 class="probe-head">My nodes <span><button class="btn small" id="probeAllPing" title="Ping every ★ node, one at a time">Ping all</button>
+          <button class="btn small" id="probeAllTrace" title="Traceroute every ★ node, one at a time">Traceroute all</button></span></h3>
+        <div id="myNodesList" class="mini-list"></div>
+        <p class="muted small">Mark nodes as yours with ★ on the Nodes tab. <span id="probeState"></span></p>
+        <h3 class="probe-head">◆ Friends <span><button class="btn small" id="probeFriendsPing" title="Ping every ◆ friend, one at a time">Ping all</button>
+          <button class="btn small" id="probeFriendsTrace" title="Traceroute every ◆ friend, one at a time">Traceroute all</button></span></h3>
+        <div id="friendsList" class="mini-list"></div>
+        <p class="muted small">Mark friends' nodes with ◆ on the Nodes tab. They're checked less often (see Settings).</p>
+        <h4 title="Signal on the hops between your own nodes, measured by the receiving node: from traceroutes, NeighborInfo reports (NI), and which of your nodes relayed 1-hop packets to this radio">Links between my nodes</h4>
+        <div id="meshLinks"><p class="muted small">Loading…</p></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Live traffic</h3>
+      <div id="liveFeed" class="feed"></div>
+    </div>
+  </section>
+
+  <!-- MESSAGES -->
+  <section id="tab-messages" class="tab">
+    <div class="msg-layout">
+      <aside class="conv-list panel">
+        <input id="msgSearch" type="search" placeholder="Search messages…">
+        <div id="convList"></div>
+      </aside>
+      <div class="thread panel">
+        <div class="thread-head">
+          <h3 id="threadTitle">All messages</h3>
+          <div class="thread-actions">
+            <button class="btn small" id="threadExport">Export…</button>
+          </div>
+        </div>
+        <div id="thread" class="thread-body"></div>
+        <form id="compose" class="compose">
+          <select id="composeDest" title="Destination"></select>
+          <input id="composeText" autocomplete="off" placeholder="Take manual control to transmit">
+          <span id="byteCount" class="bytes">0/200</span>
+          <button class="btn primary" id="sendBtn" type="submit">Send</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- NODES -->
+  <section id="tab-nodes" class="tab">
+    <div class="toolbar">
+      <div class="seg" id="nodeFilter">
+        <button data-f="all" class="active">All</button>
+        <button data-f="mine">Mine</button>
+        <button data-f="friends">Friends</button>
+        <button data-f="others">Others</button>
+        <button data-f="recent">Heard &lt; 2h</button>
+      </div>
+      <input id="nodeSearch" type="search" placeholder="Filter by name or ID…">
+      <span class="muted small" id="nodeCount"></span>
+    </div>
+    <div class="panel table-wrap">
+      <table class="nodes" id="nodesTable">
+        <thead><tr>
+          <th data-k="is_mine" title="★ my node · ◆ friend">★ ◆</th><th data-k="long_name">Name</th><th data-k="node_id">ID</th>
+          <th data-k="hops_away">Hops</th><th data-k="link_level" title="Signal level 0–5 from the last ping/traceroute">Link</th><th data-k="last_snr">SNR</th><th data-k="last_rssi">RSSI</th>
+          <th data-k="distance_km">Dist</th><th data-k="battery">Batt</th><th data-k="voltage">V</th>
+          <th data-k="ch_util">ChUtil</th><th data-k="air_util_tx">AirTx</th><th data-k="temperature">Temp</th>
+          <th data-k="hw_model">HW</th><th data-k="last_seen">Last heard</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- GRAPH -->
+  <section id="tab-graph" class="tab">
+    <div class="toolbar">
+      <div class="seg" id="graphLayout">
+        <button data-l="cose" class="active">Distance-weighted</button>
+        <button data-l="hops">Rings by hops</button>
+        <button data-l="geo">Geographic</button>
+      </div>
+      <label>Window <select id="graphDays"><option value="1">24 h</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="3650">all</option></select></label>
+      <label class="chk"><input type="checkbox" id="graphMineOnly"> my nodes + their links only</label>
+      <button class="btn small" id="graphRefresh">Refresh</button>
+      <span class="legend">
+        <i class="lg self"></i>this radio <i class="lg mine"></i>mine <i class="lg other"></i>other
+        <i class="le direct"></i>direct RF <i class="le neighborinfo"></i>neighbor-info <i class="le traceroute"></i>traceroute <i class="le relay"></i>relayed (heard directly)
+        <span class="sig-legend" title="Node ring = signal of the last ping/traceroute to it. Solid coloured line = measured hop between two of your nodes (weaker direction).">signal:
+          <i class="sl s0"></i>0 <i class="sl s1"></i>1 <i class="sl s2"></i>2 <i class="sl s3"></i>3 <i class="sl s4"></i>4 <i class="sl s5"></i>5</span>
+      </span>
+    </div>
+    <div class="graph-wrap panel"><div id="cy"></div><div id="graphInfo" class="graph-info hidden"></div></div>
+  </section>
+
+  <!-- MAP -->
+  <section id="tab-map" class="tab">
+    <div class="toolbar">
+      <label class="chk"><input type="checkbox" id="mapLinks" checked> links</label>
+      <label class="chk"><input type="checkbox" id="mapTrails"> trails (my nodes)</label>
+      <label class="chk"><input type="checkbox" id="mapStale" checked> include nodes &gt; 24h</label>
+      <button class="btn small" id="mapFit">Fit all</button>
+      <span class="muted small" id="mapNote"></span>
+    </div>
+    <div class="panel map-wrap"><div id="map"></div></div>
+  </section>
+
+  <!-- EXPORT -->
+  <section id="tab-export" class="tab">
+    <div class="panel narrow">
+      <h3>Export conversations</h3>
+      <div class="form">
+        <label>Conversation <select id="exConv"></select></label>
+        <label>Format
+          <select id="exFmt"><option value="md">Markdown (.md)</option><option value="txt">Text (.txt)</option>
+          <option value="csv">CSV (.csv)</option><option value="docx">Word (.docx)</option><option value="pdf">PDF (.pdf)</option></select>
+        </label>
+        <label>From <input type="datetime-local" id="exFrom"></label>
+        <label>To <input type="datetime-local" id="exTo"></label>
+        <button class="btn primary" id="exGo">Download</button>
+        <p class="muted small">A copy is also saved in the <code>exports/</code> folder.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- LLM CONSOLE -->
+  <section id="tab-llm" class="tab">
+    <div class="toolbar">
+      <span id="llmInfo" class="small"></span>
+      <label class="chk"><input type="checkbox" id="llmErrorsOnly"> errors only</label>
+      <label class="chk"><input type="checkbox" id="llmShowSys"> show system prompt</label>
+      <label class="chk"><input type="checkbox" id="llmShowReq" checked> show request messages</label>
+      <label class="chk"><input type="checkbox" id="llmFollow" checked> follow newest</label>
+      <button class="btn small" id="llmReload">Reload</button>
+      <span id="llmCount" class="muted small"></span>
+    </div>
+    <div id="llmConsole" class="console panel" aria-live="polite"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="tab-settings" class="tab">
+    <div class="grid two">
+      <div class="panel">
+        <h3>Home position</h3>
+        <p class="muted small">Used for distances and the map. The Heltec V3 has no GPS. You can push this position to the radio from the Radio tab.</p>
+        <div class="form row3">
+          <label>Latitude <input id="sHomeLat" type="number" step="any"></label>
+          <label>Longitude <input id="sHomeLon" type="number" step="any"></label>
+          <label>Altitude m <input id="sHomeAlt" type="number" step="1"></label>
+        </div>
+        <button class="btn small" id="sUseBrowserLoc">Use this device's location</button>
+        <span class="muted small">(or click on the Map tab while holding Alt)</span>
+      </div>
+      <div class="panel">
+        <h3>Replies</h3>
+        <div class="form">
+          <label>Reply to <select id="sReplyFilter">
+            <option value="all">Everyone who DMs this node</option>
+            <option value="mine_friends">Only my nodes (★) and friends (◆)</option>
+            <option value="mine">Only my nodes (★)</option>
+          </select></label>
+          <p class="muted small" style="margin:0">Applies to Auto-reply and LLM mode. DMs from anyone else are still logged, marked "not on reply list", and get no answer.</p>
+          <label>Min. seconds between replies to the same sender <input id="sCooldown" type="number" min="0"></label>
+          <p class="muted small" style="margin:0">Every DM gets its own reply. A DM that arrives sooner than this is answered as soon as the gap has passed.</p>
+          <label class="chk"><input type="checkbox" id="sReplyMqtt"> Reply to DMs that came in via MQTT</label>
+          <label>Manual mode idle timeout <input id="sIdle" disabled></label>
+        </div>
+        <h4>Alerts for my nodes</h4>
+        <div class="form row3">
+          <label>Offline after (min) <input id="sOffline" type="number" min="1"></label>
+          <label>Low battery (%) <input id="sLowBatt" type="number" min="1" max="100"></label>
+        </div>
+        <h4>Link checks for my nodes</h4>
+        <div class="form row3">
+          <label>Check every (min, 0 = off) <input id="sProbeInt" type="number" min="0"></label>
+          <label>Check with <select id="sProbeKind"><option value="auto">Auto: ping direct nodes, traceroute relayed ones</option><option value="ping">Ping (ACK + round trip)</option><option value="traceroute">Traceroute (route + SNR)</option></select></label>
+        </div>
+        <p class="muted small" style="margin:0">Checks every ★ node one at a time, in any mode. A ping costs about one packet each way, so 30 minutes or more is kind to the mesh.</p>
+        <div class="form row3">
+          <label>Check ◆ friends every (min, 0 = off) <input id="sFriendInt" type="number" min="0"></label>
+        </div>
+        <p class="muted small" style="margin:0">At least 60 minutes; the default is 360 (6 hours). Uses the same check type. Friends never get your network status.</p>
+      </div>
+    </div>
+    <div class="grid two">
+      <div class="panel">
+        <h3>Auto-reply phrases</h3>
+        <p class="muted small">One per line. A random one (never the same twice in a row to the same sender) is sent back to each DM.</p>
+        <textarea id="sPhrases" rows="14"></textarea>
+        <button class="btn small" id="sPhrasesReset">Reset to defaults</button>
+      </div>
+      <div class="panel">
+        <h3>LLM (Ollama) <span class="tag">optional</span></h3>
+        <p class="muted small">Pick <b>LLM</b> in the top bar to use it. If Ollama doesn't answer, LoRaRead falls back to an auto-reply phrase.</p>
+        <div class="form">
+          <label>Ollama URL <input id="sOllamaHost"></label>
+          <label>Model <span class="inline"><input id="sOllamaModel" list="ollamaModels"><datalist id="ollamaModels"></datalist><button class="btn small" id="sOllamaList" type="button">List</button></span></label>
+          <label>System prompt <textarea id="sOllamaPrompt" rows="4"></textarea></label>
+          <div class="form row3">
+            <label title="Earlier messages of this DM conversation sent with each request (both directions)">History messages <input id="sOllamaHist" type="number" min="0" max="50"></label>
+            <label title="Older messages are left out, so a new chat starts fresh. 0 = no limit">History max age (min) <input id="sOllamaHistAge" type="number" min="0"></label>
+          </div>
+          <p class="muted small" style="margin:0">If a reply repeats one of the model's recent replies, it is asked once more without the history.</p>
+        </div>
+        <div class="form row3">
+          <input id="sOllamaTestText" value="Hey, are you there?" title="Sample DM">
+          <button class="btn small" id="sOllamaTest" type="button">Save &amp; test model</button>
+        </div>
+        <div id="sOllamaResult" class="small muted">Nothing is transmitted by the test.</div>
+        <h4>Network health for my ★ nodes</h4>
+        <div class="form">
+          <label class="chk"><input type="checkbox" id="sStatusCmds"> Status commands: my nodes can DM <code>status</code>, <code>links</code>, <code>&lt;node&gt;?</code> (e.g. <code>r2?</code>) or <code>help</code> for an exact readout (no LLM)</label>
+          <label class="chk"><input type="checkbox" id="sLlmStatus"> Give the LLM live network status when one of my nodes DMs (adds ~1–2 s per reply)</label>
+        </div>
+        <p class="muted small" style="margin:4px 0">Only DMs from nodes starred ★ as yours get network data. Anyone else gets normal replies.</p>
+        <button class="btn small" id="sNetPreview" type="button">Preview what my nodes get</button>
+        <pre id="sNetPreviewOut" class="net-preview hidden"></pre>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>This computer</h3>
+      <div class="form">
+        <label class="chk"><input type="checkbox" id="dAutostart"> Start LoRaRead automatically when I log in</label>
+        <div class="form row3">
+          <button class="btn small" id="dShortcut" type="button">Create desktop shortcut</button>
+          <button class="btn small danger" id="dQuit" type="button">Stop LoRaRead</button>
+        </div>
+        <p class="muted small" style="margin:0">Closing this window does <b>not</b> stop logging; LoRaRead keeps running in the background.
+        Open it again from the shortcut. <b>Stop LoRaRead</b> stops logging and the radio connection entirely.</p>
+      </div>
+    </div>
+    <div class="panel">
+      <button class="btn primary" id="sSave">Save settings</button>
+      <span id="sServer" class="muted small"></span>
+    </div>
+  </section>
+
+  <!-- RADIO -->
+  <section id="tab-radio" class="tab">
+    <div class="panel setup" id="setupPanel">
+      <div class="thread-head"><h3>Quick setup</h3><span class="muted small">The Heltec V3 has no menu buttons, so configure it here over USB. Everything is written in one transaction.</span></div>
+      <div id="setupBody" class="muted small">Connect the radio to load its settings.</div>
+    </div>
+    <div class="callout warn" id="radioManualNote">Read-only. <b>Take manual control</b> to change radio settings.</div>
+    <div class="grid two">
+      <div class="panel">
+        <h3>Owner &amp; position</h3>
+        <div class="form row3">
+          <label>Long name <input id="rLong" maxlength="39"></label>
+          <label>Short (≤4) <input id="rShort" maxlength="4"></label>
+          <button class="btn small needs-manual" id="rOwnerSave">Set owner</button>
+        </div>
+        <div class="form">
+          <button class="btn small needs-manual" id="rFixedPos">Push home position as the radio's fixed position</button>
+          <button class="btn small needs-manual" id="rFixedRemove">Remove fixed position</button>
+        </div>
+        <h4>Serial ports</h4>
+        <div id="rPorts" class="small"></div>
+      </div>
+      <div class="panel">
+        <h3>Channels</h3>
+        <div id="rChannels"></div>
+        <label class="small">Channel URL <input id="rChanUrl"></label>
+        <button class="btn small needs-manual" id="rChanUrlSet">Apply URL</button>
+        <button class="btn small danger needs-manual" id="rReboot">Reboot radio</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="thread-head"><h3>Device &amp; module configuration</h3><button class="btn small" id="rLoad">Load from radio</button></div>
+      <p class="muted small">These settings come straight from the firmware over USB. Changing the region, modem preset or role makes the radio reboot; LoRaRead reconnects automatically.</p>
+      <div id="rConfig"></div>
+    </div>
+    <div class="panel">
+      <h3>Change log</h3>
+      <div id="rLog" class="small"></div>
+    </div>
+  </section>
+  <!-- FLASH -->
+  <section id="tab-flash" class="tab">
+    <div class="callout warn" style="margin-bottom:14px">LoRaRead never writes firmware itself. This page walks you through the official
+      <b>Meshtastic Web Flasher</b>, which runs in Chrome or Edge. You only need to do this once for a new board, or to update firmware.</div>
+    <div class="grid two">
+      <div class="panel">
+        <h3>Your board and port</h3>
+        <div id="fRadio" class="small"></div>
+        <h4>Serial ports on this computer</h4>
+        <div id="fPorts" class="small muted">Looking…</div>
+        <div class="form row3" style="margin-top:10px">
+          <button class="btn small" id="fRelease" type="button" title="Closes LoRaRead's connection to the radio so the flasher can use the port">Release radio port</button>
+          <button class="btn small" id="fReconnect" type="button">Reconnect radio</button>
+          <button class="btn small" id="fPortsReload" type="button">Rescan ports</button>
+        </div>
+        <p class="muted small" style="margin:6px 0 0">Only one program can use the USB port at a time. Release it before flashing, then press
+          <b>Reconnect radio</b> when the flasher is done. (These two buttons only work on the computer the radio is plugged into.)</p>
+      </div>
+      <div class="panel">
+        <h3>What you need</h3>
+        <ul class="small steps">
+          <li><b>Heltec WiFi LoRa 32 V3</b> (ESP32-S3 + SX1262). Other Meshtastic boards work too; pick yours in the flasher.</li>
+          <li>A <b>USB-C data cable</b>. Charge-only cables are the most common reason a board is not detected.</li>
+          <li>The <b>LoRa antenna</b> for your band (915 MHz in the Americas, 868 MHz in Europe), screwed or clipped on
+            <b>before</b> you power the board. Transmitting without an antenna can damage the radio chip.</li>
+          <li><b>Chrome or Edge</b> on a desktop. Firefox and Safari don't support Web Serial.</li>
+          <li>The USB driver for the board's <b>CP2102</b> chip:
+            <a href="https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers" target="_blank" rel="noopener">Silicon Labs CP210x driver</a>
+            (Windows needs it; macOS 11+ and Linux usually have it built in).</li>
+        </ul>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Flash Meshtastic, step by step</h3>
+      <ol class="steps">
+        <li><b>Plug in the board</b> with the antenna attached. A new port such as <code>COM4</code> (Windows), <code>/dev/cu.usbserial-0001</code>
+          (macOS) or <code>/dev/ttyUSB0</code> (Linux) should appear above, marked ✅. If nothing appears, try another cable or install the driver.</li>
+        <li><b>Release the port:</b> press <b>Release radio port</b> above. Also close the Meshtastic app, serial monitors, or the Meshtastic CLI.</li>
+        <li><b>Open the flasher:</b> <a class="btn small primary" href="https://flasher.meshtastic.org" target="_blank" rel="noopener">Open flasher.meshtastic.org</a></li>
+        <li><b>Pick the device</b> <i>Heltec V3</i>, choose the newest <b>stable</b> firmware, and press <b>Flash</b>. Choose the CP210x port when the browser asks.
+          For a brand-new board, or if things act strange, tick <b>Full erase and install</b>. For an update, leave it unticked to keep your settings.</li>
+        <li><b>If it won't connect:</b> put the board in bootloader mode. Hold the <b>PRG</b> button, tap <b>RST</b>, then let go of <b>PRG</b>, and try again.</li>
+        <li><b>Wait for it to finish</b> (about 1–2 minutes). The OLED then shows the Meshtastic boot screen.</li>
+        <li><b>Reconnect:</b> press <b>Reconnect radio</b> above. The top bar should turn green with your node's name.</li>
+        <li><b>Set your region</b> (required, or the radio stays silent): go to <button class="btn small" type="button" data-goto="radio">Radio → Quick setup</button>,
+          choose the region where you are (e.g. <code>US</code>, <code>EU_868</code>), set a long and short name, then press <b>Write to radio</b>.
+          LoRaRead switches to manual mode, writes everything at once, and reconnects after the radio reboots.</li>
+        <li><b>Test it:</b> send a DM to your new node from the Meshtastic phone app. It shows up in <b>Messages</b>, and in Auto-reply mode you get an answer.</li>
+      </ol>
+      <h4>Command-line alternative</h4>
+      <p class="small muted">With the port released: <code>pip install meshtastic esptool</code>, download the firmware zip for <i>heltec-v3</i> from the
+        <a href="https://github.com/meshtastic/firmware/releases" target="_blank" rel="noopener">Meshtastic releases</a>, and run its
+        <code>device-install</code> script (full erase) or <code>device-update</code> script (keep settings) with your port.
+        Set the region afterwards with <code>meshtastic --port COM4 --set lora.region US</code>.</p>
+    </div>
+  </section>
+
+  <!-- ABOUT -->
+  <section id="tab-about" class="tab">
+    <div class="panel about">
+      <img src="static/logo.svg" alt="LoRaRead" class="about-logo">
+      <p class="about-version muted">Version <span id="aboutVersion">…</span></p>
+      <p>LoRaRead turns a USB-connected <b>Meshtastic</b> radio into a base station on your computer. It logs every message, node, position
+        and telemetry packet it hears. It answers DMs with a canned phrase or a local LLM. It also watches the health of your own nodes, and shows it all in a
+        web dashboard you can open from anywhere on your Tailscale network.</p>
+      <h3>Created by</h3>
+      <p class="about-credit"><b>Jeremy Riel</b> · <a href="https://www.jeremyriel.com" target="_blank" rel="noopener">www.jeremyriel.com</a></p>
+      <h3>License</h3>
+      <p class="small">Released under the <b>MIT License</b>. You're free to use, copy, modify and share it, with the copyright notice kept.
+        The software is provided "as is", without warranty of any kind. See the <code>LICENSE</code> file.</p>
+      <h3>Built with</h3>
+      <ul class="small steps">
+        <li><a href="https://meshtastic.org" target="_blank" rel="noopener">Meshtastic</a> firmware and Python API (GPL-3.0; used as a library)</li>
+        <li><a href="https://fastapi.tiangolo.com" target="_blank" rel="noopener">FastAPI</a> and Uvicorn</li>
+        <li><a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a> with <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> tiles</li>
+        <li><a href="https://js.cytoscape.org" target="_blank" rel="noopener">Cytoscape.js</a> for the network graph</li>
+        <li><a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> for optional local LLM replies</li>
+      </ul>
+      <p class="muted small">LoRaRead is an independent project. It is not affiliated with or endorsed by Meshtastic LLC, Heltec Automation, or the LoRa Alliance.
+        You are responsible for using your radio legally in your region.</p>
+    </div>
+  </section>
+</main>
+
+<div id="drawer" class="drawer hidden">
+  <button class="close" id="drawerClose" aria-label="Close">×</button>
+  <div id="drawerBody"></div>
+</div>
+<div id="toast" class="toast hidden"></div>
+<div id="stopped" class="stopped hidden"><div><h2>LoRaRead is stopped</h2><p class="muted">Logging has ended. Start it again from the desktop shortcut or <code>run_loraread.bat</code>, then close this window.</p></div></div>
+
+<script src="static/vendor/leaflet/leaflet.js"></script>
+<script src="static/vendor/cytoscape.min.js"></script>
+<script src="static/app.js"></script>
+</body>
+</html>

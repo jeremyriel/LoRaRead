@@ -1,0 +1,16 @@
+# Changelog
+
+## 1.0.0: first public release
+
+- **Logging:** every text (channel broadcasts and DMs), node, position, telemetry, NeighborInfo, traceroute and routing packet, in SQLite.
+- **DM replies:** Auto-reply (20 editable canned phrases), LLM (local Ollama), Log only, and a Manual overlay that reverts after 10 min idle.
+  Replies go to DMs only and to the sender only, with a per-sender cooldown that delays instead of dropping.
+- **Reply filter:** reply to everyone, to my nodes ★ and friends ◆, or to my nodes only.
+- **LLM:** conversation history with a max age, blocked topics enforced in code, anti-repetition retries, canned fallback, and a live LLM console.
+- **My nodes ★ and friends ◆:** scheduled pings and traceroutes, 0–5 signal levels based on the weakest hop, links between my nodes
+  (traceroute, NeighborInfo and relay evidence), offline/low-battery alerts, and status commands (`status`, `links`, `<node>?`, `help`).
+- **Web UI:** Dashboard, Messages, LLM, Nodes, Network graph, Map, Export (md/txt/csv/docx/pdf), Settings, Radio (full config over USB),
+  **Flash** guide, **About**.
+- **Always-on:** own app window, start at login, single instance, keeps the computer awake, auto-reconnect, coverage-gap records.
+- **Remote access:** binds to localhost and Tailscale only; works under Tailscale Serve at any path.
+- **Demo mode:** a simulated mesh (`--demo`) with a fake radio that answers pings and traceroutes.

@@ -1,0 +1,31 @@
+# LoRaRead startup configuration.
+# Copied to config.toml on first run - edit config.toml, not this file.
+# Runtime settings (home position, reply phrases, cooldowns, LLM) live in the web UI -> Settings.
+
+[web]
+port = 39517
+bind_localhost = true      # 127.0.0.1
+bind_tailscale = true      # also bind this machine's Tailscale 100.x address, if one exists
+bind_lan = false           # bind all interfaces (0.0.0.0). No auth! Only enable on a trusted network.
+extra_hosts = []           # any additional IPs to bind, e.g. ["192.168.1.50"]
+open_browser = true
+ui_mode = "app"            # "app" = its own window (Edge/Chrome app mode, no tabs); "browser" = normal tab
+
+[radio]
+port = ""                  # "" = auto-detect (CP210x/CH34x/ESP32 USB). Or e.g. "COM5", "/dev/ttyUSB0"
+send_interval_s = 3.0      # minimum gap between transmissions (airtime courtesy)
+reconnect_max_s = 30       # max back-off between reconnect attempts
+nodedb_sync_s = 60         # how often to mirror the radio's node DB into SQLite
+sleep_detect_s = 30        # a clock jump larger than this = the PC slept -> reconnect + record a coverage gap
+stale_link_s = 600         # no packets at all for this long -> assume a stalled serial link and reconnect
+
+[power]
+prevent_sleep = true       # keep the PC awake while LoRaRead runs (display can still turn off).
+                           # If the PC sleeps, the radio still ACKs DMs to senders but LoRaRead never sees them.
+
+[manual]
+idle_timeout_s = 600       # manual mode reverts to automatic after this many idle seconds
+
+[storage]
+db_path = "data/loraread.db"
+export_dir = "exports"

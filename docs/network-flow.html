@@ -1,0 +1,174 @@
+<title>LoRaRead Message Path</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: one wide left-to-right flowchart on a night-sky ground, with a numbered walk-through underneath.
+   Deliberately single-theme (deep blue "radio at night" look); every color is set explicitly. */
+:root {
+  --bg: #0a1120;
+  --panel: #111b2e;
+  --line: #22324d;
+  --fg: #e6eefb;
+  --muted: #8ea3c4;
+  --teal: #2dd4bf;
+  --cyan: #38bdf8;
+  --blue: #60a5fa;
+  --indigo: #818cf8;
+  --violet: #b197fc;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); line-height: 1.55; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 40px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 28px; }
+header { display: grid; gap: 8px; }
+.eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); font-weight: 600; }
+h1 { font-family: var(--font-display); font-size: clamp(28px, 4vw, 40px); line-height: 1.1; margin: 0; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 64ch; }
+figure { margin: 0; background: radial-gradient(120% 90% at 50% 0%, #13213a 0%, var(--panel) 60%); border: 1px solid var(--line); border-radius: 22px; padding: 18px 10px 14px; display: grid; gap: 10px; }
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.scroll svg { display: block; width: 100%; min-width: 880px; height: auto; }
+figcaption { color: var(--muted); font-size: 13.5px; padding: 0 12px; max-width: 80ch; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.steps li { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.steps .n { font-family: var(--font-display); font-weight: 700; font-size: 13px; color: var(--c); letter-spacing: .04em; }
+.steps h3 { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 600; }
+.steps p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.steps code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; color: var(--fg); background: #0003; padding: 1px 5px; border-radius: 5px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">How a DM reaches the base station and gets answered</span>
+    <h1>From your phone to the LLM and back</h1>
+    <p>A message you type on the Android app goes through the Wio handset, across the LoRa mesh, into the Heltec plugged into the base-station PC. LoRaRead logs it there, Ollama writes a reply, and the reply goes back the same way.</p>
+  </header>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 1380 520" role="img" aria-label="Flowchart: Android app connects by Bluetooth to a Wio handset, which sends over LoRa 915 MHz to the Heltec V3 base radio, which connects by USB to LoRaRead, which asks Ollama for a reply over local HTTP. The reply returns along the same path, and LoRaRead's dashboard can be viewed from your devices over Tailscale.">
+        <defs>
+          <linearGradient id="gTeal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".26"/><stop offset="1" stop-color="#2dd4bf" stop-opacity=".07"/></linearGradient>
+          <linearGradient id="gCyan" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38bdf8" stop-opacity=".26"/><stop offset="1" stop-color="#38bdf8" stop-opacity=".07"/></linearGradient>
+          <linearGradient id="gBlue" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#60a5fa" stop-opacity=".26"/><stop offset="1" stop-color="#60a5fa" stop-opacity=".07"/></linearGradient>
+          <linearGradient id="gIndigo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#818cf8" stop-opacity=".30"/><stop offset="1" stop-color="#818cf8" stop-opacity=".08"/></linearGradient>
+          <linearGradient id="gViolet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b197fc" stop-opacity=".26"/><stop offset="1" stop-color="#b197fc" stop-opacity=".07"/></linearGradient>
+          <linearGradient id="gFlow" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2dd4bf"/><stop offset=".5" stop-color="#60a5fa"/><stop offset="1" stop-color="#b197fc"/></linearGradient>
+          <marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#c9d6ee"/></marker>
+          <marker id="ahR" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#b197fc"/></marker>
+        </defs>
+
+        <!-- zones -->
+        <rect x="12" y="66" width="512" height="268" rx="26" fill="#2dd4bf" fill-opacity=".04" stroke="#2dd4bf" stroke-opacity=".35" stroke-dasharray="2 7" stroke-linecap="round" stroke-width="2"/>
+        <text x="36" y="52" fill="#2dd4bf" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="13" font-weight="600" letter-spacing="1.6">IN YOUR HAND</text>
+        <rect x="574" y="66" width="794" height="268" rx="26" fill="#818cf8" fill-opacity=".05" stroke="#818cf8" stroke-opacity=".4" stroke-dasharray="2 7" stroke-linecap="round" stroke-width="2"/>
+        <text x="598" y="52" fill="#a5b4fc" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="13" font-weight="600" letter-spacing="1.6">BASE STATION PC</text>
+
+        <!-- over-the-air gap: radio waves -->
+        <g fill="none" stroke="#38bdf8" stroke-linecap="round" stroke-opacity=".7" stroke-width="2">
+          <circle cx="549" cy="190" r="3" fill="#38bdf8" stroke="none"/>
+          <path d="M541 182 a 11 11 0 0 0 0 16"/><path d="M557 182 a 11 11 0 0 1 0 16"/>
+          <path d="M535 176 a 19 19 0 0 0 0 28"/><path d="M563 176 a 19 19 0 0 1 0 28"/>
+        </g>
+        <text x="549" y="160" text-anchor="middle" fill="#7dd3fc" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="600">over the air</text>
+
+        <!-- return path (reply) -->
+        <path d="M1255 175 V 118 Q 1255 100 1237 100 H 143 Q 125 100 125 118 V 168" fill="none" stroke="#b197fc" stroke-width="2.2" stroke-dasharray="7 6" stroke-linecap="round" marker-end="url(#ahR)"/>
+        <rect x="508" y="86" width="364" height="28" rx="14" fill="#1a1838" stroke="#b197fc" stroke-opacity=".6"/>
+        <text x="690" y="105" text-anchor="middle" fill="#d9ccff" font-family="Inter, Segoe UI, sans-serif" font-size="12" font-weight="600">Reply DM returns the same way · about 2 s to write</text>
+
+        <!-- forward arrows -->
+        <g stroke="url(#gFlow)" stroke-width="2.4" fill="none" stroke-linecap="round">
+          <line x1="222" y1="240" x2="306" y2="240" stroke="#5eead4" marker-end="url(#ah)"/>
+          <line x1="502" y1="240" x2="586" y2="240" stroke="#7dd3fc" marker-end="url(#ah)"/>
+          <line x1="782" y1="240" x2="866" y2="240" stroke="#93c5fd" marker-end="url(#ah)"/>
+          <line x1="1062" y1="240" x2="1146" y2="240" stroke="#a5b4fc" marker-end="url(#ah)"/>
+        </g>
+        <g font-family="Inter, Segoe UI, sans-serif" text-anchor="middle">
+          <text x="264" y="228" fill="#99f6e4" font-size="12" font-weight="600">Bluetooth</text>
+          <text x="264" y="262" fill="#8ea3c4" font-size="10.5">paired</text>
+          <text x="544" y="228" fill="#bae6fd" font-size="12" font-weight="600">LoRa 915</text>
+          <text x="544" y="262" fill="#8ea3c4" font-size="10.5">0–4 hops</text>
+          <text x="824" y="228" fill="#bfdbfe" font-size="12" font-weight="600">USB cable</text>
+          <text x="824" y="262" fill="#8ea3c4" font-size="10.5">serial · COM4</text>
+          <text x="1104" y="228" fill="#c7d2fe" font-size="12" font-weight="600">HTTP</text>
+          <text x="1104" y="262" fill="#8ea3c4" font-size="10.5">localhost:11434</text>
+        </g>
+
+        <!-- nodes -->
+        <g font-family="Inter, Segoe UI, sans-serif">
+          <!-- 1 Android -->
+          <rect x="30" y="178" width="192" height="124" rx="30" fill="url(#gTeal)" stroke="#2dd4bf" stroke-width="1.8"/>
+          <circle cx="68" cy="214" r="19" fill="#2dd4bf" fill-opacity=".18" stroke="#2dd4bf" stroke-width="1.5"/>
+          <rect x="61" y="202" width="14" height="24" rx="3.5" fill="none" stroke="#5eead4" stroke-width="1.8"/>
+          <line x1="66" y1="221" x2="70" y2="221" stroke="#5eead4" stroke-width="1.8" stroke-linecap="round"/>
+          <text x="96" y="209" fill="#e6eefb" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="17" font-weight="700">You</text>
+          <text x="96" y="226" fill="#99f6e4" font-size="11.5" font-weight="600">Android app</text>
+          <text x="50" y="260" fill="#b8c7e0" font-size="12">Meshtastic app</text>
+          <text x="50" y="278" fill="#8ea3c4" font-size="11.5">type a DM</text>
+
+          <!-- 2 Wio -->
+          <rect x="310" y="178" width="192" height="124" rx="30" fill="url(#gCyan)" stroke="#38bdf8" stroke-width="1.8"/>
+          <circle cx="348" cy="214" r="19" fill="#38bdf8" fill-opacity=".18" stroke="#38bdf8" stroke-width="1.5"/>
+          <rect x="340" y="207" width="16" height="18" rx="4" fill="none" stroke="#7dd3fc" stroke-width="1.8"/>
+          <line x1="352" y1="207" x2="352" y2="199" stroke="#7dd3fc" stroke-width="1.8" stroke-linecap="round"/>
+          <text x="376" y="209" fill="#e6eefb" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="17" font-weight="700">Wio</text>
+          <text x="376" y="226" fill="#bae6fd" font-size="11.5" font-weight="600">handset</text>
+          <text x="330" y="260" fill="#b8c7e0" font-size="12">Meshtastic radio</text>
+          <text x="330" y="278" fill="#8ea3c4" font-size="11.5">sends it over LoRa</text>
+
+          <!-- 3 Heltec -->
+          <rect x="590" y="178" width="192" height="124" rx="30" fill="url(#gBlue)" stroke="#60a5fa" stroke-width="1.8"/>
+          <circle cx="628" cy="214" r="19" fill="#60a5fa" fill-opacity=".18" stroke="#60a5fa" stroke-width="1.5"/>
+          <rect x="618" y="210" width="20" height="13" rx="3" fill="none" stroke="#93c5fd" stroke-width="1.8"/>
+          <path d="M624 205 q 4 -5 8 0" fill="none" stroke="#93c5fd" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M620 202 q 8 -9 16 0" fill="none" stroke="#93c5fd" stroke-width="1.6" stroke-linecap="round"/>
+          <text x="656" y="209" fill="#e6eefb" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="17" font-weight="700">Heltec V3</text>
+          <text x="656" y="226" fill="#bfdbfe" font-size="11.5" font-weight="600">base radio</text>
+          <text x="610" y="260" fill="#b8c7e0" font-size="12">Base station</text>
+          <text x="610" y="278" fill="#8ea3c4" font-size="11.5">hears the mesh</text>
+
+          <!-- 4 LoRaRead -->
+          <rect x="870" y="178" width="192" height="124" rx="30" fill="url(#gIndigo)" stroke="#818cf8" stroke-width="2.2"/>
+          <circle cx="908" cy="214" r="19" fill="#818cf8" fill-opacity=".2" stroke="#818cf8" stroke-width="1.5"/>
+          <circle cx="908" cy="214" r="3.6" fill="#c7d2fe"/>
+          <path d="M901 208 a 8 8 0 0 0 0 12 M915 208 a 8 8 0 0 1 0 12" fill="none" stroke="#c7d2fe" stroke-width="1.7" stroke-linecap="round"/>
+          <path d="M896 204 a 13 13 0 0 0 0 20 M920 204 a 13 13 0 0 1 0 20" fill="none" stroke="#c7d2fe" stroke-width="1.7" stroke-linecap="round"/>
+          <text x="936" y="209" fill="#e6eefb" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="17" font-weight="700">LoRaRead</text>
+          <text x="936" y="226" fill="#c7d2fe" font-size="11.5" font-weight="600">monitor</text>
+          <text x="890" y="260" fill="#b8c7e0" font-size="12">logs · maps · nodes</text>
+          <text x="890" y="278" fill="#8ea3c4" font-size="11.5">decides the reply</text>
+
+          <!-- 5 Ollama -->
+          <rect x="1150" y="178" width="192" height="124" rx="30" fill="url(#gViolet)" stroke="#b197fc" stroke-width="1.8"/>
+          <circle cx="1188" cy="214" r="19" fill="#b197fc" fill-opacity=".18" stroke="#b197fc" stroke-width="1.5"/>
+          <path d="M1188 202 l 3 8.5 8.5 3 -8.5 3 -3 8.5 -3 -8.5 -8.5 -3 8.5 -3 z" fill="#d9ccff"/>
+          <text x="1216" y="209" fill="#e6eefb" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="17" font-weight="700">Ollama</text>
+          <text x="1216" y="226" fill="#d9ccff" font-size="11.5" font-weight="600">inference</text>
+          <text x="1170" y="260" fill="#b8c7e0" font-size="12">llama3.2:1b · CPU</text>
+          <text x="1170" y="278" fill="#8ea3c4" font-size="11.5">writes the words</text>
+        </g>
+
+        <!-- monitoring branch -->
+        <line x1="966" y1="302" x2="966" y2="392" stroke="#818cf8" stroke-width="2.2" stroke-linecap="round" marker-end="url(#ah)"/>
+        <text x="980" y="352" fill="#c7d2fe" font-family="Inter, Segoe UI, sans-serif" font-size="12" font-weight="600">live dashboard</text>
+        <text x="980" y="368" fill="#8ea3c4" font-family="Inter, Segoe UI, sans-serif" font-size="10.5">app window · Tailscale</text>
+        <rect x="846" y="398" width="240" height="78" rx="39" fill="#818cf8" fill-opacity=".08" stroke="#818cf8" stroke-opacity=".7" stroke-width="1.6"/>
+        <rect x="878" y="421" width="30" height="20" rx="3" fill="none" stroke="#a5b4fc" stroke-width="1.7"/>
+        <line x1="872" y1="445" x2="914" y2="445" stroke="#a5b4fc" stroke-width="1.7" stroke-linecap="round"/>
+        <text x="928" y="432" fill="#e6eefb" font-family="Space Grotesk, Segoe UI, sans-serif" font-size="15" font-weight="700">Your screens</text>
+        <text x="928" y="451" fill="#8ea3c4" font-family="Inter, Segoe UI, sans-serif" font-size="11.5">PC, phone, laptop</text>
+      </svg>
+    </div>
+    <figcaption>Solid arrows: your DM going to the base station. Dashed violet line: the LLM's reply coming back. Bluetooth only carries it as far as the handset; from there it crosses the air as LoRa, and everything to the right of that gap runs on this PC.</figcaption>
+  </figure>
+
+  <ol class="steps">
+    <li style="--c: var(--teal)"><span class="n">STEP 1</span><h3>Type a DM</h3><p>The Android app hands your message to the Wio over Bluetooth.</p></li>
+    <li style="--c: var(--cyan)"><span class="n">STEP 2</span><h3>Transmit</h3><p>The Wio sends it on <code>LongFast</code> in the 915 MHz band. Other nodes may relay it.</p></li>
+    <li style="--c: var(--blue)"><span class="n">STEP 3</span><h3>Receive</h3><p>The Heltec hears it, confirms delivery, and passes it over USB.</p></li>
+    <li style="--c: var(--indigo)"><span class="n">STEP 4</span><h3>Log &amp; decide</h3><p>LoRaRead saves it, updates the map and graph, and asks for a reply.</p></li>
+    <li style="--c: var(--violet)"><span class="n">STEP 5</span><h3>Answer</h3><p>Ollama writes a short reply. LoRaRead sends it back as a DM to the sender only.</p></li>
+  </ol>
+</div>

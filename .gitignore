@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+exports/
+config.toml
+.pytest_cache/
+*.log
+.req_hash
+.claude/settings.local.json
+
+# private strings for the release leak scan (never published)
+tools/release_blocklist.txt

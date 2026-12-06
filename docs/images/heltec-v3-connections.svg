@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 520" width="980" height="520" font-family="'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="How to connect a Heltec V3 to LoRaRead">
+  <title>Heltec WiFi LoRa 32 V3: connections for LoRaRead</title>
+  <rect width="980" height="520" rx="16" fill="#0f1418"/>
+  <text x="30" y="44" fill="#dce6ec" font-size="22" font-weight="700">Heltec WiFi LoRa 32 V3: what to connect</text>
+  <text x="30" y="70" fill="#8698a5" font-size="14">No GPIO wiring. LoRaRead needs only an antenna and a USB-C data cable (a battery is optional).</text>
+
+  <!-- board -->
+  <rect x="300" y="150" width="380" height="200" rx="12" fill="#1b5e3f" stroke="#2f8a5f" stroke-width="3"/>
+  <g fill="#c7a250"><circle cx="318" cy="168" r="5"/><circle cx="662" cy="168" r="5"/><circle cx="318" cy="332" r="5"/><circle cx="662" cy="332" r="5"/></g>
+  <!-- header pins -->
+  <g fill="#c7a250">
+    <rect x="340" y="152" width="300" height="8" rx="2" opacity=".55"/>
+    <rect x="340" y="340" width="300" height="8" rx="2" opacity=".55"/>
+  </g>
+  <!-- OLED -->
+  <rect x="420" y="185" width="150" height="80" rx="4" fill="#0b0f12" stroke="#3c4a55"/>
+  <text x="495" y="222" fill="#67e8a5" font-size="13" text-anchor="middle" font-family="Consolas, monospace">Meshtastic</text>
+  <text x="495" y="242" fill="#8698a5" font-size="11" text-anchor="middle">0.96" OLED</text>
+  <!-- chips -->
+  <rect x="595" y="200" width="60" height="60" rx="4" fill="#2a2f35"/><text x="625" y="234" fill="#aab6bf" font-size="11" text-anchor="middle">SX1262</text>
+  <rect x="330" y="200" width="70" height="60" rx="4" fill="#2a2f35"/><text x="365" y="234" fill="#aab6bf" font-size="11" text-anchor="middle">ESP32-S3</text>
+  <!-- USB-C at left edge -->
+  <rect x="284" y="230" width="30" height="40" rx="6" fill="#9aa5ad"/>
+  <!-- buttons -->
+  <rect x="430" y="285" width="34" height="22" rx="4" fill="#d9dde0"/><text x="447" y="325" fill="#dce6ec" font-size="12" text-anchor="middle" font-weight="700">PRG</text>
+  <rect x="525" y="285" width="34" height="22" rx="4" fill="#d9dde0"/><text x="542" y="325" fill="#dce6ec" font-size="12" text-anchor="middle" font-weight="700">RST</text>
+  <!-- U.FL at right edge -->
+  <circle cx="668" cy="190" r="9" fill="#c7a250" stroke="#8a6d2a" stroke-width="2"/>
+  <!-- battery connector bottom -->
+  <rect x="600" y="300" width="36" height="16" rx="3" fill="#f5f5f5"/>
+
+  <!-- antenna -->
+  <path d="M668 190 C 730 190, 760 150, 790 150" stroke="#555f67" stroke-width="5" fill="none"/>
+  <rect x="786" y="70" width="14" height="110" rx="6" fill="#2d343a" stroke="#67e8a5" stroke-width="2"/>
+  <path d="M818 95 a22 22 0 0 1 0 40 M832 82 a40 40 0 0 1 0 66" stroke="#67e8a5" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <text x="850" y="104" fill="#dce6ec" font-size="14" font-weight="700">1. LoRa antenna</text>
+  <text x="850" y="122" fill="#8698a5" font-size="12">U.FL (IPEX) jack</text>
+  <text x="850" y="138" fill="#8698a5" font-size="12">attach BEFORE power</text>
+  <text x="850" y="154" fill="#8698a5" font-size="12">915 MHz US · 868 EU</text>
+
+  <!-- USB cable to computer -->
+  <path d="M284 250 C 220 250, 200 330, 140 330" stroke="#9aa5ad" stroke-width="7" fill="none" stroke-linecap="round"/>
+  <rect x="40" y="290" width="110" height="74" rx="8" fill="#1c252c" stroke="#3fb6ff" stroke-width="2"/>
+  <rect x="54" y="302" width="82" height="44" rx="3" fill="#0b0f12"/>
+  <text x="95" y="330" fill="#3fb6ff" font-size="12" text-anchor="middle">LoRaRead</text>
+  <text x="40" y="392" fill="#dce6ec" font-size="14" font-weight="700">2. USB-C data cable</text>
+  <text x="40" y="410" fill="#8698a5" font-size="12">to the computer running LoRaRead</text>
+  <text x="40" y="426" fill="#8698a5" font-size="12">power + serial (CP2102 chip)</text>
+
+  <!-- battery -->
+  <path d="M618 316 C 618 380, 700 410, 760 410" stroke="#e05a5a" stroke-width="3" fill="none"/>
+  <path d="M622 316 C 622 384, 700 418, 760 418" stroke="#222" stroke-width="3" fill="none"/>
+  <rect x="760" y="392" width="120" height="44" rx="8" fill="#2d343a" stroke="#f5b84a" stroke-width="2"/>
+  <text x="820" y="419" fill="#f5b84a" font-size="13" text-anchor="middle">3.7 V LiPo</text>
+  <text x="700" y="462" fill="#dce6ec" font-size="14" font-weight="700">3. Battery (optional)</text>
+  <text x="700" y="480" fill="#8698a5" font-size="12">SH1.25 2-pin JST · charges over USB</text>
+  <text x="700" y="496" fill="#f2647a" font-size="12">check polarity: + red must match the board's +</text>
+
+  <!-- buttons label -->
+  <text x="330" y="395" fill="#dce6ec" font-size="14" font-weight="700">Buttons (used only for flashing)</text>
+  <text x="330" y="413" fill="#8698a5" font-size="12">Bootloader mode: hold PRG, tap RST, release PRG</text>
+</svg>
