@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Branding in the app:** the top bar shows the LoRaRead logo, and the browser tab, app window, taskbar and phone home-screen icons
+  use the app icon (`static/icon*.png`, `favicon.ico`, `manifest.json`). `tools/make_logos.py --icons` regenerates them all.
+- **Accessibility (WCAG 2.1 AA):** stronger contrast for help text, console timestamps, message metadata, off-state ★/◆/signal icons and
+  form-field borders; a visible focus ring for keyboard users. Primary buttons are now solid brand green.
+
 ## 1.0.0: first public release
 
 - **Logging:** every text (channel broadcasts and DMs), node, position, telemetry, NeighborInfo, traceroute and routing packet, in SQLite.

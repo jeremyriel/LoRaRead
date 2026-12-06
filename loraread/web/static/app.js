@@ -867,7 +867,7 @@ async function loadGraph() {
     S.cy = cytoscape({
       container: $("#cy"), minZoom: 0.1, maxZoom: 4,
       style: [
-        { selector: "node", style: { "background-color": "#7c8b96", label: "data(label)", color: "#dce6ec", "font-size": 11, "text-valign": "bottom", "text-margin-y": 4, width: 16, height: 16, "border-width": 2, "border-color": "#0f1418" } },
+        { selector: "node", style: { "background-color": "#7c8b96", label: "data(label)", color: "#e6eef3", "font-size": 11, "text-valign": "bottom", "text-margin-y": 4, width: 16, height: 16, "border-width": 2, "border-color": "#0f1418" } },
         { selector: "node[kind='mine']", style: { "background-color": "#f5c84a", width: 22, height: 22 } },
         { selector: "node[kind='friend']", style: { "background-color": "#4fd1c5", shape: "diamond", width: 22, height: 22 } },
         { selector: "node[kind='self']", style: { "background-color": "#ff7b5c", width: 28, height: 28, "font-weight": "bold" } },

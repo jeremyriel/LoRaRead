@@ -592,6 +592,10 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
         html = (STATIC / "index.html").read_text(encoding="utf-8")
         return HTMLResponse(html.replace("__UI_VERSION__", ui_version()))
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():  # browsers ask for it at the root even with <link rel="icon">
+        return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon")
+
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     @app.exception_handler(HTTPException)

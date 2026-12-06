@@ -1,11 +1,13 @@
 """Generate the LoRaRead logo candidates (horizontal, 1200x300) in light and dark variants.
 
     python tools/make_logos.py            -> assets/logo/*.svg + assets/logo/index.html (preview sheet)
-    python tools/make_logos.py --png      -> also renders PNGs with headless Edge/Chrome, and the app icon
-                                             (assets/loraread.png + loraread.ico) from assets/icon.svg
+    python tools/make_logos.py --png      -> also renders PNGs with headless Edge/Chrome, and the app icon set
+    python tools/make_logos.py --icons    -> only the app icon set (no candidate/README PNGs)
 
-The chosen logo is candidate 1 ("signal"): assets/logo-light.svg, assets/logo-dark.svg and the web UI's static/logo.svg
-are copies of it, and the app icon uses the same glyph.
+The chosen logo is candidate 1 ("signal"). Every run writes assets/logo-light.svg, assets/logo-dark.svg, the web UI's
+static/logo.svg (dark) and static/icon.svg from it. The icon set (--png or --icons) renders assets/icon.svg to
+assets/loraread.png + loraread.ico (desktop shortcut) and static/favicon.ico, icon-192.png, icon-512.png,
+apple-touch-icon.png (browser tab, Edge/Chrome app window and taskbar, phone home screen).
 
 "light" = for light backgrounds (dark text), "dark" = for dark backgrounds (light text).
 Text uses system font stacks so the SVGs stay small and need no font files.
@@ -22,6 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets" / "logo"
+STATIC = ROOT / "loraread" / "web" / "static"
 W, H = 1200, 300
 
 SANS = "'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif"
@@ -135,16 +138,28 @@ def banner() -> str:
 
 
 def render_icon(browser: str) -> None:
-    """assets/icon.svg -> assets/loraread.png (256 px) and a multi-size loraread.ico (needs Pillow)."""
+    """assets/icon.svg -> desktop icon (assets/loraread.png + .ico) and the web UI's icons (needs Pillow)."""
     from PIL import Image
 
     svg_path = ROOT / "assets" / "icon.svg"
-    render_png(svg_path, browser)                    # -> assets/icon.png
-    big = Image.open(svg_path.with_suffix(".png")).convert("RGBA")
-    big.save(ROOT / "assets" / "loraread.png")
-    big.save(ROOT / "assets" / "loraread.ico",
-             sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    svg_path.with_suffix(".png").unlink()
+    tmp = svg_path.with_suffix(".png")
+    render_png(svg_path, browser, scale=2)           # -> assets/icon.png, 512 px
+    big = Image.open(tmp).convert("RGBA")
+    tmp.unlink()
+
+    def at(px: int) -> Image.Image:
+        return big if px == big.width else big.resize((px, px), Image.LANCZOS)
+
+    ico_sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+    at(256).save(ROOT / "assets" / "loraread.png")
+    at(256).save(ROOT / "assets" / "loraread.ico", sizes=ico_sizes)
+    at(256).save(STATIC / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
+    at(512).save(STATIC / "icon-512.png")
+    at(192).save(STATIC / "icon-192.png")
+    # iOS fills transparent corners with black: give the home-screen icon a full square in the icon's colour
+    sq = Image.new("RGBA", big.size, (15, 20, 24, 255))
+    sq.alpha_composite(big)
+    sq.convert("RGB").resize((180, 180), Image.LANCZOS).save(STATIC / "apple-touch-icon.png")
 
 
 CANDIDATES = {
@@ -212,8 +227,17 @@ def main() -> None:
             (OUT / f"{name}-{theme}.svg").write_text(fn(colors), encoding="utf-8")
     (OUT / "index.html").write_text(preview_html(), encoding="utf-8")
     (ROOT / "assets" / "icon.svg").write_text(app_icon(), encoding="utf-8")
+    (STATIC / "icon.svg").write_text(app_icon(), encoding="utf-8")
     (ROOT / "assets" / "logo-banner.svg").write_text(banner(), encoding="utf-8")
-    if "--png" in sys.argv:
+    for theme, colors in THEMES.items():                 # the chosen logo, everywhere it is used
+        (ROOT / "assets" / f"logo-{theme}.svg").write_text(c1_signal(colors), encoding="utf-8")
+    (STATIC / "logo.svg").write_text(c1_signal(THEMES["dark"]), encoding="utf-8")
+    if "--icons" in sys.argv:
+        browser = find_browser()
+        if not browser:
+            sys.exit("No Edge/Chrome found for PNG export.")
+        render_icon(browser)
+    elif "--png" in sys.argv:
         browser = find_browser()
         if not browser:
             sys.exit("No Edge/Chrome found for PNG export.")

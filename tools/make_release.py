@@ -58,6 +58,8 @@ def scan(out: Path, blocked: list[str]) -> list[str]:
         if not f.is_file():
             continue
         rel = f.relative_to(out).as_posix()
+        if rel.startswith(".git/"):
+            continue                      # local git metadata (reflogs etc.) is never pushed
         if rel.endswith(NEVER_SUFFIX) or rel in NEVER:
             problems.append(f"{rel}: file must not be published")
         if f.suffix.lower() not in TEXT_SUFFIX:
@@ -79,16 +81,24 @@ def main() -> int:
     ap.add_argument("--out", default=str(ROOT.parent / "LoRaRead-release"), help="output folder (must be empty or absent)")
     ap.add_argument("--repo-url", help=f"replaces {PLACEHOLDER} in the docs")
     ap.add_argument("--force", action="store_true", help="delete the output folder first if it exists")
+    ap.add_argument("--sync", action="store_true",
+                    help="update an existing public-repo clone: replace every file but keep its .git (then review, commit, push)")
     args = ap.parse_args()
 
     out = Path(args.out).resolve()
     if out == ROOT or ROOT in out.parents:
         sys.exit("The output folder must be outside the project.")
-    if out.exists():
+    if args.sync:
+        if not (out / ".git").is_dir():
+            sys.exit(f"--sync needs a git clone of the public repo at {out}.")
+        for child in out.iterdir():          # keep only the public repo's history; files come fresh from here
+            if child.name != ".git":
+                shutil.rmtree(child) if child.is_dir() else child.unlink()
+    elif out.exists():
         if not args.force:
-            sys.exit(f"{out} already exists. Use --force to replace it.")
+            sys.exit(f"{out} already exists. Use --force to replace it, or --sync to update a public-repo clone.")
         if (out / ".git").exists():
-            sys.exit(f"{out} contains a .git folder. Remove it yourself if you really want to replace it.")
+            sys.exit(f"{out} contains a .git folder. Use --sync to update it.")
         shutil.rmtree(out)
 
     files = candidate_files()
@@ -109,6 +119,14 @@ def main() -> int:
             print("  " + p)
         return 1
     print("leak scan: clean")
+    if args.sync:
+        print(f"""
+Next steps (review before publishing):
+  cd "{out}"
+  git status && git diff --stat
+  git add -A && git commit -m "Describe the update"
+  git push""")
+        return 0
     print(f"""
 Next steps:
   cd "{out}"
