@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.1: tray icon and one-click launchers
 
 - **One-click launchers and a tray icon:** a LoRaRead icon in the Windows system tray / macOS menu bar while it runs (Open, Open in
   browser, radio status, Start at login, Quit). *Create desktop shortcut* now makes Desktop **and** Start Menu shortcuts on Windows, and
@@ -10,6 +10,8 @@
   use the app icon (`static/icon*.png`, `favicon.ico`, `manifest.json`). `tools/make_logos.py --icons` regenerates them all.
 - **Accessibility (WCAG 2.1 AA):** stronger contrast for help text, console timestamps, message metadata, off-state ★/◆/signal icons and
   form-field borders; a visible focus ring for keyboard users. Primary buttons are now solid brand green.
+- **Social preview cards:** `assets/social/` (GitHub preview and 1200×630 share images), copy and meta tags in `docs/SOCIAL.md`,
+  regenerated with `tools/make_social.py`.
 
 ## 1.0.0: first public release
 
