@@ -5,9 +5,11 @@ closed window, reconnects to the radio by itself, keeps the computer awake, and 
 
 ## The basics (all platforms)
 
-- **Closing the window doesn't stop logging.** LoRaRead keeps running in the background. Open the shortcut again to get the window back.
+- **Closing the window doesn't stop logging.** LoRaRead keeps running in the background. Open the shortcut again to get the window back,
+  or click the LoRaRead icon in the system tray (Windows; it may be under the **^** overflow, drag it onto the taskbar to keep it visible)
+  or the menu bar (macOS). The tray menu also has *Start at login* and *Quit LoRaRead*.
   A second launch never starts a second logger; it just opens a window onto the running one.
-- **To really stop it:** Settings → **Stop LoRaRead**. This only works from the computer itself, never from a remote browser.
+- **To really stop it:** tray icon → **Quit LoRaRead**, or Settings → **Stop LoRaRead**. This only works from the computer itself, never from a remote browser.
 - **Reconnects by itself** when the USB cable is unplugged, the radio reboots, or the serial link stalls.
 - **Keeps the computer awake** while running (`[power] prevent_sleep = true`). The display can still turn off.
 - **Coverage gaps:** if the computer slept anyway, or the radio was unreachable, the Dashboard lists the gap (start, end, reason).
@@ -29,6 +31,17 @@ python -m loraread --install-shortcut
 | Windows | `LoRaRead.lnk` in your Startup folder (`shell:startup`), running `.venv\Scripts\pythonw.exe -m loraread` without a console |
 | macOS | `~/Library/LaunchAgents/com.loraread.app.plist` |
 | Linux | `~/.config/autostart/loraread.desktop` (desktop sessions) |
+
+`--install-shortcut` (Settings → *Create desktop shortcut*) makes a one-click launcher with the LoRaRead icon:
+
+| OS | What it creates |
+|---|---|
+| Windows | `LoRaRead.lnk` on the Desktop and in the Start Menu (search "LoRaRead", or right-click → *Pin to taskbar*) |
+| macOS | `~/Applications/LoRaRead.app` (Launchpad, Spotlight, drag it to the Dock) and a link to it on the Desktop. It runs in the menu bar with no Terminal window. |
+| Linux | `~/Desktop/loraread.desktop` |
+
+The launcher scripts (`run_loraread.bat`, `run_loraread.command`) create these automatically on first run. If you move the LoRaRead
+folder, create the shortcut again.
 
 ## Windows
 

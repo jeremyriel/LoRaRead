@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **One-click launchers and a tray icon:** a LoRaRead icon in the Windows system tray / macOS menu bar while it runs (Open, Open in
+  browser, radio status, Start at login, Quit). *Create desktop shortcut* now makes Desktop **and** Start Menu shortcuts on Windows, and
+  on macOS a real `LoRaRead.app` (with icon) in `~/Applications` plus a Desktop link. The launcher scripts create them on first run.
+  Turn the tray off with `[web] tray = false` or `--no-tray`. New dependency: `pystray` (Windows/macOS only).
 - **Branding in the app:** the top bar shows the LoRaRead logo, and the browser tab, app window, taskbar and phone home-screen icons
   use the app icon (`static/icon*.png`, `favicon.ico`, `manifest.json`). `tools/make_logos.py --icons` regenerates them all.
 - **Accessibility (WCAG 2.1 AA):** stronger contrast for help text, console timestamps, message metadata, off-state ★/◆/signal icons and

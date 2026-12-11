@@ -12,6 +12,7 @@ if [ -z "$PY" ]; then echo "[LoRaRead] Python 3.11+ not found. Install it first.
 if [ ! -x .venv/bin/python ]; then
   echo "[LoRaRead] Creating virtual environment..."
   "$PY" -m venv .venv
+  FIRSTRUN=1
 fi
 VPY=.venv/bin/python
 
@@ -25,6 +26,12 @@ if [ "$REQHASH" != "$OLDHASH" ]; then
     exit 1
   fi
   echo "$REQHASH" > .venv/.req_hash
+fi
+
+# First run: one-click launcher with the LoRaRead icon (macOS: LoRaRead.app in ~/Applications + Desktop)
+if [ -n "$FIRSTRUN" ] && [ "$(uname)" = "Darwin" ]; then
+  echo "[LoRaRead] Creating LoRaRead.app (Applications and Desktop)..."
+  "$VPY" -m loraread --install-shortcut || true
 fi
 
 # Linux: serial access usually needs the 'dialout' (Debian/Ubuntu) or 'uucp' (Arch) group.

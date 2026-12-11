@@ -10,6 +10,7 @@ bind_lan = false           # bind all interfaces (0.0.0.0). No auth! Only enable
 extra_hosts = []           # any additional IPs to bind, e.g. ["192.168.1.50"]
 open_browser = true
 ui_mode = "app"            # "app" = its own window (Edge/Chrome app mode, no tabs); "browser" = normal tab
+tray = true                # icon in the Windows tray / macOS menu bar while LoRaRead runs (open, start at login, quit)
 
 [radio]
 port = ""                  # "" = auto-detect (CP210x/CH34x/ESP32 USB). Or e.g. "COM5", "/dev/ttyUSB0"

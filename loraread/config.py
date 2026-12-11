@@ -17,6 +17,7 @@ DEFAULTS: dict = {
         "extra_hosts": [],
         "open_browser": True,
         "ui_mode": "app",
+        "tray": True,
     },
     "radio": {
         "port": "",

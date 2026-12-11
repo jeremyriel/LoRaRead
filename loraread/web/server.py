@@ -23,6 +23,12 @@ def _socket(host: str, port: int) -> socket.socket:
 
 
 def serve(core, hosts: list[str], port: int) -> None:
+    server, socks = build(core, hosts, port)
+    server.run(sockets=socks)
+
+
+def build(core, hosts: list[str], port: int) -> tuple[uvicorn.Server, list[socket.socket]]:
+    """Bind the sockets and make the server, without running it (so it can run in a thread)."""
     app = create_app(core, hosts, port)
     socks = []
     for h in hosts:
@@ -35,4 +41,4 @@ def serve(core, hosts: list[str], port: int) -> None:
     config = uvicorn.Config(app, log_level="warning", ws_ping_interval=20, ws_ping_timeout=20)
     server = uvicorn.Server(config)
     app.state.server = server  # lets /api/shutdown stop it cleanly
-    server.run(sockets=socks)
+    return server, socks

@@ -4,3 +4,6 @@ fastapi>=0.110
 uvicorn[standard]>=0.29
 python-docx>=1.1
 reportlab>=4.0
+# tray / menu bar icon (optional at runtime; not installed on Linux, where LoRaRead often runs headless)
+pystray>=0.19; sys_platform == "win32" or sys_platform == "darwin"
+Pillow>=10

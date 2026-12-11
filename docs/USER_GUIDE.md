@@ -154,7 +154,7 @@ then **Download**. Files are also saved in `exports/`. (PDF uses a basic font, s
 - **Auto-reply phrases:** one per line; a random one is used, never the same one twice in a row to the same sender.
 - **LLM (Ollama):** URL, model (**List** shows installed ones), system prompt, history size and age, **Save & test model**.
 - **Network health for my ★ nodes:** status commands, live network context for the LLM, and *Preview what my nodes get*.
-- **This computer:** start at login, desktop shortcut, **Stop LoRaRead** (only from this computer).
+- **This computer:** start at login, desktop shortcut (Desktop + Start Menu on Windows, `LoRaRead.app` on macOS), **Stop LoRaRead** (only from this computer).
 - **Save settings** at the bottom.
 
 ---

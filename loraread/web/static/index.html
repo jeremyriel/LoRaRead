@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="ui-version" content="__UI_VERSION__">
 <title>LoRaRead</title>
+<meta name="description" content="LoRaRead: a Meshtastic base station that logs every message and node, answers DMs, and checks your nodes' links.">
 <meta name="theme-color" content="#161d23">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="static/favicon.ico" sizes="16x16 32x32 48x48 64x64">
@@ -298,11 +299,12 @@
       <div class="form">
         <label class="chk"><input type="checkbox" id="dAutostart"> Start LoRaRead automatically when I log in</label>
         <div class="form row3">
-          <button class="btn small" id="dShortcut" type="button">Create desktop shortcut</button>
+          <button class="btn small" id="dShortcut" type="button" title="Windows: Desktop and Start Menu. macOS: LoRaRead.app in Applications and on the Desktop.">Create desktop shortcut</button>
           <button class="btn small danger" id="dQuit" type="button">Stop LoRaRead</button>
         </div>
         <p class="muted small" style="margin:0">Closing this window does <b>not</b> stop logging; LoRaRead keeps running in the background.
-        Open it again from the shortcut. <b>Stop LoRaRead</b> stops logging and the radio connection entirely.</p>
+        Open it again from the shortcut or the LoRaRead icon in the system tray (Windows) or menu bar (macOS).
+        <b>Stop LoRaRead</b> stops logging and the radio connection entirely.</p>
       </div>
     </div>
     <div class="panel">

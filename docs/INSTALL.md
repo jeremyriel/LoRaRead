@@ -87,8 +87,9 @@ If nothing seems to happen, open a Command Prompt in the LoRaRead folder (type `
 
    *Terminal alternative:* remove the download quarantine flag from the whole folder:
    `xattr -dr com.apple.quarantine ~/Documents/LoRaRead`
-4. **Terminal opens** and shows the first-run setup. Leave it open: on a Mac, LoRaRead runs inside that Terminal window.
-   (Closing Terminal stops it. Use [start at login](ALWAYS_ON.md#start-at-login) to have it run in the background.)
+4. **Terminal opens** and shows the first-run setup, and creates **LoRaRead.app** in your Applications folder and on the Desktop.
+   This first time LoRaRead runs inside that Terminal window (closing Terminal stops it). From then on, start it by double-clicking
+   **LoRaRead.app**: no Terminal, just a LoRaRead icon in the menu bar.
 5. **Permission prompts you may see.** Click **Allow** for each one:
    - *"Terminal" would like to access files in your Documents folder* (or Desktop/Downloads), if the LoRaRead folder lives there.
    - *Do you want the application "Python" to accept incoming network connections?* That's the macOS firewall, and it's needed only for access
@@ -141,10 +142,11 @@ python -m loraread [options]
 | `--serial COM5` | Use this serial port instead of auto-detect (`/dev/ttyUSB0` on Linux) |
 | `--port 40000` | Web UI port (default 39517) |
 | `--no-browser` | Don't open a window (for servers and autostart without a desktop) |
+| `--no-tray` | No system tray / menu bar icon (`[web] tray = false` in `config.toml` does the same) |
 | `--headless` | Radio and logging only, with no web UI at all |
 | `--debug` | Verbose logging |
 | `--install-autostart` / `--remove-autostart` | Start at login on/off (Windows Startup folder, macOS LaunchAgent, Linux `~/.config/autostart`) |
-| `--install-shortcut` | Create a desktop shortcut |
+| `--install-shortcut` | One-click launcher with icon: Desktop + Start Menu shortcuts (Windows), `LoRaRead.app` (macOS) |
 | `--console` | *(Windows launcher only)* run in a visible console window |
 
 ## Configuration file (`config.toml`)

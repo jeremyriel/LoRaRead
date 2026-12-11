@@ -19,6 +19,7 @@ rem ---- virtual environment ----
 if not exist ".venv\Scripts\python.exe" (
   echo [LoRaRead] Creating virtual environment...
   %PY% -m venv .venv || (echo [LoRaRead] venv creation failed & pause & exit /b 1)
+  set "FIRSTRUN=1"
 )
 set "VPY=.venv\Scripts\python.exe"
 
@@ -38,6 +39,12 @@ if not "%REQHASH%"=="%OLDHASH%" (
     exit /b 1
   )
   >".venv\.req_hash" echo %REQHASH%
+)
+
+rem ---- first run: one-click LoRaRead icons on the Desktop and in the Start Menu
+if defined FIRSTRUN (
+  echo [LoRaRead] Creating Desktop and Start Menu shortcuts...
+  %VPY% -m loraread --install-shortcut
 )
 
 rem ---- console mode for troubleshooting:  run_loraread.bat --console [--debug]

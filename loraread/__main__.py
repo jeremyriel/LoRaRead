@@ -95,12 +95,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, help="web UI port (overrides config.toml)")
     ap.add_argument("--serial", help="serial port, e.g. COM5 (overrides auto-detect)")
     ap.add_argument("--no-browser", action="store_true", help="don't open the UI window")
+    ap.add_argument("--no-tray", action="store_true", help="no system tray / menu bar icon")
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--demo", action="store_true",
                     help="explore the UI with a simulated mesh (data/demo.db, rebuilt each start; no radio; port 39518)")
     ap.add_argument("--install-autostart", action="store_true", help="start LoRaRead automatically at login")
     ap.add_argument("--remove-autostart", action="store_true", help="stop starting LoRaRead at login")
-    ap.add_argument("--install-shortcut", action="store_true", help="create a desktop shortcut")
+    ap.add_argument("--install-shortcut", action="store_true",
+                    help="create desktop + Start Menu shortcuts (Windows) or LoRaRead.app (macOS)")
     args = ap.parse_args(argv)
 
     if args.install_autostart or args.remove_autostart or args.install_shortcut:
@@ -168,19 +170,51 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     from .net import bind_hosts
-    from .web.server import serve
+    from .web.server import build
 
     hosts = bind_hosts(cfg["web"])
     for h in hosts:
         log.info("web UI: http://%s:%d", "127.0.0.1" if h == "0.0.0.0" else h, port)
-    if want_ui:
-        threading.Thread(target=_open_ui, args=(cfg, port, True), daemon=True).start()
     try:
-        serve(app, hosts, port)
+        server, socks = build(app, hosts, port)
+        if want_ui:
+            threading.Thread(target=_open_ui, args=(cfg, port, True), daemon=True).start()
+        if cfg["web"].get("tray", True) and not args.no_tray:
+            _serve_with_tray(app, cfg, port, server, socks)
+        else:
+            server.run(sockets=socks)
     finally:
         app.stop()
         log.info("%s stopped", APP_NAME)
     return 0
+
+
+def _serve_with_tray(app, cfg: dict, port: int, server, socks) -> None:
+    """Web server in a thread, tray icon on the main thread (macOS requires it). Falls back to no tray."""
+    from . import tray
+
+    if not tray.available():
+        server.run(sockets=socks)
+        return
+    t = tray.Tray(app, f"http://127.0.0.1:{port}/", open_window=lambda: _open_ui(cfg, port, False),
+                  on_quit=lambda: (app.bus.publish("shutdown", {}), setattr(server, "should_exit", True)))
+
+    def run_server() -> None:
+        try:
+            server.run(sockets=socks)
+        except BaseException:
+            logging.getLogger(APP_NAME).exception("web server crashed")
+        finally:
+            t.stop()  # Stop LoRaRead in Settings, or a crash: take the tray icon down too
+
+    th = threading.Thread(target=run_server, name="web", daemon=True)
+    th.start()
+    try:
+        t.run()  # returns after Quit, or after the server stopped on its own
+        server.should_exit = True
+    except Exception:
+        logging.getLogger(APP_NAME).exception("tray icon failed; running without it")
+    th.join()
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@
 
 The chosen logo is candidate 1 ("signal"). Every run writes assets/logo-light.svg, assets/logo-dark.svg, the web UI's
 static/logo.svg (dark) and static/icon.svg from it. The icon set (--png or --icons) renders assets/icon.svg to
-assets/loraread.png + loraread.ico (desktop shortcut) and static/favicon.ico, icon-192.png, icon-512.png,
+assets/loraread.png + loraread.ico/.icns (desktop shortcut, macOS app) and static/favicon.ico, icon-192.png, icon-512.png,
 apple-touch-icon.png (browser tab, Edge/Chrome app window and taskbar, phone home screen).
 
 "light" = for light backgrounds (dark text), "dark" = for dark backgrounds (light text).
@@ -153,6 +153,7 @@ def render_icon(browser: str) -> None:
     ico_sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
     at(256).save(ROOT / "assets" / "loraread.png")
     at(256).save(ROOT / "assets" / "loraread.ico", sizes=ico_sizes)
+    at(512).save(ROOT / "assets" / "loraread.icns")  # macOS LoRaRead.app
     at(256).save(STATIC / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
     at(512).save(STATIC / "icon-512.png")
     at(192).save(STATIC / "icon-192.png")
