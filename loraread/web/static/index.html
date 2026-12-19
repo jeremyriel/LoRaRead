@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="ui-version" content="__UI_VERSION__">
 <title>LoRaRead</title>
-<meta name="description" content="LoRaRead: a Meshtastic base station that logs every message and node, answers DMs, and checks your nodes' links.">
+<meta name="description" content="LoRaRead: a Meshtastic or MeshCore base station that logs every message and node, answers DMs, and checks your nodes' links.">
 <meta name="theme-color" content="#161d23">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="static/favicon.ico" sizes="16x16 32x32 48x48 64x64">
@@ -17,13 +17,14 @@
 <link rel="stylesheet" href="static/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="static/style.css">
 </head>
-<body>
+<body data-network="meshtastic">
 <header class="topbar">
   <div class="brand" role="img" aria-label="LoRaRead">
     <svg class="brand-mark" viewBox="26 26 204 204" aria-hidden="true"><circle cx="128" cy="128" r="22" fill="currentColor"/><path d="M164.8,87.1 A55,55 0 0 1 164.8,168.9 M91.2,87.1 A55,55 0 0 0 91.2,168.9 M189.6,59.6 A92,92 0 0 1 189.6,196.4 M66.4,59.6 A92,92 0 0 0 66.4,196.4" stroke="currentColor" stroke-width="14" fill="none" stroke-linecap="round"/></svg>
     <span class="wordmark" aria-hidden="true"><b>LoRa</b><span>Read</span></span>
   </div>
   <div id="radioPill" class="pill" title="Radio connection">radio: …</div>
+  <div id="netTag" class="net-tag" title="What the connected board runs">Meshtastic</div>
   <div class="spacer"></div>
   <div class="modebox">
     <div class="seg" id="autoModeSeg" title="What happens to incoming DMs while nobody is in manual control">
@@ -72,10 +73,12 @@
           <button class="btn small primary" id="goSetup">Open Quick setup</button>
         </div>
         <div id="noDevice" class="callout hidden">
-          <b>No radio connected.</b> Plug in the Heltec V3 over USB. If it is new, flash Meshtastic first:
+          <span data-net="meshcore"><b>No radio connected.</b> Plug in the Heltec V3 over USB. If it is new, flash the MeshCore <i>USB companion</i> firmware first.
+            <button class="btn small" type="button" data-goto="flash">Open the flashing guide</button></span>
+          <span data-net="meshtastic"><b>No radio connected.</b> Plug in the Heltec V3 over USB. If it is new, flash Meshtastic first:
           open <a href="https://flasher.meshtastic.org" target="_blank" rel="noopener">flasher.meshtastic.org</a>
           in Chrome/Edge, choose <i>Heltec V3</i>, flash, then set the region on the Radio tab.
-          <button class="btn small" type="button" data-goto="flash">Open the flashing guide</button>
+          <button class="btn small" type="button" data-goto="flash">Open the flashing guide</button></span>
         </div>
       </div>
       <div class="panel">
@@ -131,10 +134,13 @@
         <button data-f="friends">Friends</button>
         <button data-f="others">Others</button>
         <button data-f="recent">Heard &lt; 2h</button>
+        <button data-f="pending" data-net="meshcore" title="Heard, but not in the radio's contact list">Not added</button>
       </div>
       <input id="nodeSearch" type="search" placeholder="Filter by name or ID…">
       <span class="muted small" id="nodeCount"></span>
+      <span class="muted small" data-net="meshcore" id="contactSlots"></span>
     </div>
+    <p class="muted small" data-net="meshcore">MeshCore radios can only read and answer DMs from their contacts. Open a node and press <b>Add to radio</b> to let it message you. A DM from anyone else cannot be decrypted.</p>
     <div class="panel table-wrap">
       <table class="nodes" id="nodesTable">
         <thead><tr>
@@ -257,6 +263,10 @@
           <label>Check ◆ friends every (min, 0 = off) <input id="sFriendInt" type="number" min="0"></label>
         </div>
         <p class="muted small" style="margin:0">At least 60 minutes; the default is 360 (6 hours). Uses the same check type. Friends never get your network status.</p>
+        <div data-net="meshcore">
+          <label class="chk"><input type="checkbox" id="sDmFallback"> If a ★ chat node answers neither telemetry nor path discovery, send it a short <b>visible</b> test DM</label>
+          <p class="muted small" style="margin:0">Checks are otherwise silent. The DM reads "LoRaRead link check" and appears on that node's screen.</p>
+        </div>
       </div>
     </div>
     <div class="grid two">
@@ -315,12 +325,13 @@
 
   <!-- RADIO -->
   <section id="tab-radio" class="tab">
+    <div class="callout warn" id="radioManualNote">Read-only. <b>Take manual control</b> to change radio settings.</div>
+    <div data-net="meshtastic">
     <div class="panel setup" id="setupPanel">
       <div class="thread-head"><h3>Quick setup</h3><span class="muted small">The Heltec V3 has no menu buttons, so configure it here over USB. Everything is written in one transaction.</span></div>
       <div id="setupBody" class="muted small">Connect the radio to load its settings.</div>
     </div>
-    <div class="callout warn" id="radioManualNote">Read-only. <b>Take manual control</b> to change radio settings.</div>
-    <div class="grid two">
+        <div class="grid two">
       <div class="panel">
         <h3>Owner &amp; position</h3>
         <div class="form row3">
@@ -348,6 +359,33 @@
       <p class="muted small">These settings come straight from the firmware over USB. Changing the region, modem preset or role makes the radio reboot; LoRaRead reconnects automatically.</p>
       <div id="rConfig"></div>
     </div>
+    </div>
+    <div data-net="meshcore">
+      <div class="panel">
+        <div class="thread-head"><h3>Radio settings</h3><button class="btn small" type="button" data-goto="flash">Set up a new repeater…</button><button class="btn small" id="mcReload">Re-read from radio</button></div>
+        <p class="muted small">Written to the radio only when you press a button, in manual mode. Choosing a legal frequency and power for where you are is your responsibility.</p>
+        <div id="mcBody" class="muted small">Connect the radio to load its settings.</div>
+      </div>
+      <div class="grid two">
+        <div class="panel"><h3>Channels</h3><div id="mcChannels" class="small"></div>
+          <div class="form row3">
+            <label>Slot <input id="mcChSlot" type="number" min="0" value="1"></label>
+            <label>Name <input id="mcChName" maxlength="31" placeholder="#hashtag or private name"></label>
+            <label>Key (32 hex, private only) <input id="mcChKey" maxlength="32"></label>
+          </div>
+          <button class="btn small needs-manual" id="mcChSave">Save channel</button>
+        </div>
+        <div class="panel"><h3>Actions</h3>
+          <div class="form">
+            <button class="btn small needs-manual" id="mcAdvert">Advertise (neighbors only)</button>
+            <button class="btn small needs-manual" id="mcFlood">Advertise (whole mesh)</button>
+            <button class="btn small needs-manual" id="mcPosHome">Set position from home</button>
+            <button class="btn small danger needs-manual" id="mcReboot">Reboot radio</button>
+          </div>
+          <h4>Serial ports</h4><div id="mcPorts" class="small"></div>
+        </div>
+      </div>
+    </div>
     <div class="panel">
       <h3>Change log</h3>
       <div id="rLog" class="small"></div>
@@ -355,8 +393,8 @@
   </section>
   <!-- FLASH -->
   <section id="tab-flash" class="tab">
-    <div class="callout warn" style="margin-bottom:14px">LoRaRead never writes firmware itself. This page walks you through the official
-      <b>Meshtastic Web Flasher</b>, which runs in Chrome or Edge. You only need to do this once for a new board, or to update firmware.</div>
+    <div class="callout warn" style="margin-bottom:14px">LoRaRead never writes firmware itself. It works with <b>Meshtastic</b> or <b>MeshCore</b> firmware and
+      detects which one the board runs. Flash with the official web flasher of the network you want, in Chrome or Edge.</div>
     <div class="grid two">
       <div class="panel">
         <h3>Your board and port</h3>
@@ -374,7 +412,7 @@
       <div class="panel">
         <h3>What you need</h3>
         <ul class="small steps">
-          <li><b>Heltec WiFi LoRa 32 V3</b> (ESP32-S3 + SX1262). Other Meshtastic boards work too; pick yours in the flasher.</li>
+          <li><b>Heltec WiFi LoRa 32 V3</b> (ESP32-S3 + SX1262). Other boards work too; pick yours in the flasher.</li>
           <li>A <b>USB-C data cable</b>. Charge-only cables are the most common reason a board is not detected.</li>
           <li>The <b>LoRa antenna</b> for your band (915 MHz in the Americas, 868 MHz in Europe), screwed or clipped on
             <b>before</b> you power the board. Transmitting without an antenna can damage the radio chip.</li>
@@ -385,6 +423,7 @@
         </ul>
       </div>
     </div>
+    <div data-net="meshtastic">
     <div class="panel">
       <h3>Flash Meshtastic, step by step</h3>
       <ol class="steps">
@@ -408,6 +447,68 @@
         <code>device-install</code> script (full erase) or <code>device-update</code> script (keep settings) with your port.
         Set the region afterwards with <code>meshtastic --port COM4 --set lora.region US</code>.</p>
     </div>
+    </div>
+    <div data-net="meshcore">
+    <div class="panel">
+      <h3>Flash MeshCore (USB companion), step by step</h3>
+      <ol class="steps">
+        <li><b>Plug in the board</b> with the antenna attached, and check its port appears above.</li>
+        <li><b>Release the port:</b> press <b>Release radio port</b> above.</li>
+        <li><b>Open the flasher:</b> <a class="btn small" href="https://flasher.meshcore.io" target="_blank" rel="noopener">Open flasher.meshcore.io</a></li>
+        <li><b>Pick</b> <i>Heltec V3</i>, role <b>Companion Radio – USB</b>. Not the Bluetooth build, and not Repeater or Room Server: LoRaRead talks to the USB companion only.
+          For a board that had other firmware, erase it first.</li>
+        <li><b>If it won't connect:</b> hold <b>PRG</b>, tap <b>RST</b>, let go of <b>PRG</b>, and try again.</li>
+        <li><b>Reconnect:</b> press <b>Reconnect radio</b>. LoRaRead detects MeshCore and switches to its own MeshCore history.</li>
+        <li><b>Set your frequency</b> (required): go to <button class="btn small" type="button" data-goto="radio">Radio</button>, pick the preset your local mesh uses, check it is legal where you are, and save.</li>
+        <li><b>Advertise</b> from the Radio tab so others can find you, then add the nodes you want to talk to on the <button class="btn small" type="button" data-goto="nodes">Nodes</button> tab.</li>
+      </ol>
+    </div>
+    </div>
+    <div class="panel" id="repeaterSetup">
+      <h3>Set up a new MeshCore repeater</h3>
+      <p class="small muted">For a board you have just flashed with MeshCore <b>Repeater</b> firmware and plugged into this computer by USB,
+        before you put it up. LoRaRead only writes what you confirm. Once it is mounted, LoRaRead can monitor it but not change it.</p>
+      <ol class="steps small">
+        <li>Attach the repeater's antenna.</li>
+        <li>Press <button class="btn small" id="rpRelease" type="button">Release radio port</button>. Your base station stops logging until you finish.</li>
+        <li>Plug in the repeater, pick its port, and read it.</li>
+      </ol>
+      <div class="form row3">
+        <label>Repeater port <select id="rpPort"></select></label>
+        <button class="btn small" id="rpScan" type="button">Rescan ports</button>
+        <button class="btn small primary" id="rpRead" type="button">Read repeater</button>
+      </div>
+      <div id="rpStatus" class="small muted"></div>
+      <div id="rpForm" class="hidden">
+        <div class="form row3">
+          <label>Name <input id="rpName" maxlength="31"></label>
+          <label>Latitude <input id="rpLat" type="number" step="any"></label>
+          <label>Longitude <input id="rpLon" type="number" step="any"></label>
+          <button class="btn small" id="rpHome" type="button">Use home position</button>
+        </div>
+        <div class="form row3">
+          <label>Preset <select id="rpPreset"></select></label>
+          <label>Frequency MHz <input id="rpFreq" type="number" step="0.001"></label>
+          <label>Bandwidth kHz <select id="rpBw"></select></label>
+          <label>Spreading factor <input id="rpSf" type="number" min="5" max="12"></label>
+          <label>Coding rate 4/ <input id="rpCr" type="number" min="5" max="8"></label>
+          <label>TX power setting (1-22) <input id="rpTx" type="number" min="1" max="22"></label>
+        </div>
+        <p class="muted small" style="margin:0">Use the same preset as your base station and local mesh. Legal frequency and power are your responsibility.
+          Some boards (such as Heltec V4) amplify beyond the power setting.</p>
+        <div class="form row3">
+          <label>New admin password <input id="rpAdmin" type="password" maxlength="15" autocomplete="new-password"></label>
+          <label>Repeat it <input id="rpAdmin2" type="password" maxlength="15" autocomplete="new-password"></label>
+          <label>Guest password (for monitoring) <input id="rpGuest" type="password" maxlength="15" autocomplete="new-password"></label>
+        </div>
+        <p class="muted small" style="margin:0">A new repeater's admin password is <code>password</code>, so set your own. Blank leaves a password unchanged. Write them down: LoRaRead does not keep them.</p>
+        <label class="chk small"><input type="checkbox" id="rpClock" checked> Set the repeater's clock from this computer</label>
+        <div class="form row3">
+          <button class="btn primary" id="rpWrite" type="button">Write to repeater</button>
+          <button class="btn small" id="rpDone" type="button">Finished: reconnect base radio</button>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- ABOUT -->
@@ -415,7 +516,7 @@
     <div class="panel about">
       <img src="static/logo.svg" alt="LoRaRead" class="about-logo">
       <p class="about-version muted">Version <span id="aboutVersion">…</span></p>
-      <p>LoRaRead turns a USB-connected <b>Meshtastic</b> radio into a base station on your computer. It logs every message, node, position
+      <p>LoRaRead turns a USB-connected <b>Meshtastic</b> or <b>MeshCore</b> radio into a base station on your computer. It logs every message, node, position
         and telemetry packet it hears. It answers DMs with a canned phrase or a local LLM. It also watches the health of your own nodes, and shows it all in a
         web dashboard you can open from anywhere on your Tailscale network.</p>
       <h3>Created by</h3>
@@ -426,12 +527,13 @@
       <h3>Built with</h3>
       <ul class="small steps">
         <li><a href="https://meshtastic.org" target="_blank" rel="noopener">Meshtastic</a> firmware and Python API (GPL-3.0; used as a library)</li>
+        <li><a href="https://meshcore.io" target="_blank" rel="noopener">MeshCore</a> firmware and the <code>meshcore</code> Python library (MIT)</li>
         <li><a href="https://fastapi.tiangolo.com" target="_blank" rel="noopener">FastAPI</a> and Uvicorn</li>
         <li><a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a> with <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> tiles</li>
         <li><a href="https://js.cytoscape.org" target="_blank" rel="noopener">Cytoscape.js</a> for the network graph</li>
         <li><a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> for optional local LLM replies</li>
       </ul>
-      <p class="muted small">LoRaRead is an independent project. It is not affiliated with or endorsed by Meshtastic LLC, Heltec Automation, or the LoRa Alliance.
+      <p class="muted small">LoRaRead is an independent project. It is not affiliated with or endorsed by Meshtastic LLC, the MeshCore project, Heltec Automation, or the LoRa Alliance.
         You are responsible for using your radio legally in your region.</p>
     </div>
   </section>

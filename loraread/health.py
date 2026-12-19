@@ -104,6 +104,9 @@ class LinkTester:
         self._publish(pid_row)
 
         def job(iface):
+            custom = getattr(self.radio, "start_probe", None)
+            if custom:
+                return custom(iface, kind, dest, info, self)
             from meshtastic.protobuf import mesh_pb2, portnums_pb2
 
             if kind == "ping":
@@ -117,13 +120,7 @@ class LinkTester:
                 p = iface.sendData(mesh_pb2.RouteDiscovery(), destinationId=dest,
                                    portNum=portnums_pb2.PortNum.TRACEROUTE_APP, wantResponse=True, hopLimit=hl)
             packet_id = getattr(p, "id", None)
-            with self._lock:
-                self._starting.pop(pid_row, None)
-                info["sent_at"] = self.clock()
-                if packet_id:
-                    info["packet_id"] = packet_id
-                    self._pending[int(packet_id)] = info
-            self.db.execute("UPDATE probes SET packet_id=? WHERE id=?", (packet_id, pid_row))
+            self.mark_sent(info, packet_id)
             return packet_id
 
         fut = self.radio.submit(job, tx=True)
@@ -137,6 +134,20 @@ class LinkTester:
         fut.add_done_callback(done)
         return pid_row
 
+    def mark_sent(self, info: dict, packet_id: int | None) -> None:
+        """The probe is on the air: move it from "starting" to "waiting for an answer"."""
+        with self._lock:
+            self._starting.pop(info["id"], None)
+            info["sent_at"] = self.clock()
+            if packet_id:
+                info["packet_id"] = packet_id
+                self._pending[int(packet_id)] = info
+        self.db.execute("UPDATE probes SET packet_id=? WHERE id=?", (packet_id, info["id"]))
+
+    def finish(self, info: dict, status: str, error: str | None = None, **fields: Any) -> None:
+        """Record a probe's result (used by backends that wait for their own answers)."""
+        self._finish(info, status, error, **fields)
+
     def run_all(self, kind: str | None = None, trigger: str = "manual", group: str = "mine",
                 older_than_s: float | None = None) -> list[str]:
         """Queue a check of every ★ node, or every ◆ friend (group="friends"), one at a time. Returns the node ids.
@@ -146,7 +157,7 @@ class LinkTester:
         the hops *between* relays (each relay records the SNR it heard), e.g. r2 -> r1 as measured by r1."""
         kind = kind or self.settings.get("probe_kind") or "auto"
         flag = {"mine": "is_mine", "friends": "is_friend"}[group]
-        rows = self.db.query(f"SELECT node_id, hops_away FROM nodes WHERE {flag}=1 AND is_self=0 "
+        rows = self.db.query(f"SELECT * FROM nodes WHERE {flag}=1 AND is_self=0 "
                              "ORDER BY priority DESC, long_name")
         if older_than_s is not None:
             recent = {r["node_id"] for r in self.db.query(
@@ -158,9 +169,16 @@ class LinkTester:
             for r in rows:
                 if r["node_id"] in queued:
                     continue
-                k = kind if kind != "auto" else ("ping" if r["hops_away"] == 0 else "traceroute")
+                pick = getattr(self.radio, "probe_kind_for", None)
+                if pick:        # not every network can traceroute every kind of node
+                    k = pick(r, kind)
+                    if not k:
+                        continue
+                else:
+                    k = kind if kind != "auto" else ("ping" if r["hops_away"] == 0 else "traceroute")
                 self._queue.append((r["node_id"], k, trigger))
-        return [r["node_id"] for r in rows]
+        waiting = {q[0] for q in self._queue}
+        return [r["node_id"] for r in rows if r["node_id"] in waiting]
 
     # ---- results (called from the radio's receive thread) ----------------
     def on_routing(self, request_id: int, from_id: str | None, error: str | None, meta: dict | None = None) -> bool:
@@ -332,8 +350,9 @@ class LinkTester:
                 continue
             p, d = pair(r["from_id"], relayer)
             p["heard"][d]["relay"] = {"time": r["t"], "count_24h": r["n"]}
-        for r in self.db.query("SELECT from_id, to_id, time FROM links WHERE source='relay' AND time<?", (day,)):
-            if r["from_id"] in mine and r["to_id"] in mine:   # older than 24 h: keep the last time, count 0
+        # relay links without a matching packet row: older than 24 h, or a network that doesn't log the relay byte
+        for r in self.db.query("SELECT from_id, to_id, time FROM links WHERE source='relay'"):
+            if r["from_id"] in mine and r["to_id"] in mine:   # keep the last time, count 0
                 p, d = pair(r["from_id"], r["to_id"])
                 p["heard"][d].setdefault("relay", {"time": r["time"], "count_24h": 0})
         if not pairs:

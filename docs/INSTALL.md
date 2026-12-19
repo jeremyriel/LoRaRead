@@ -139,6 +139,7 @@ python -m loraread [options]
 | Option | What it does |
 |---|---|
 | `--demo` | Simulated mesh, no radio, `data/demo.db` (rebuilt each start), port 39518, localhost only |
+| `--network meshcore` | What the board runs: `auto` (default), `meshtastic` or `meshcore`. With `--demo`, which mesh to simulate |
 | `--serial COM5` | Use this serial port instead of auto-detect (`/dev/ttyUSB0` on Linux) |
 | `--port 40000` | Web UI port (default 39517) |
 | `--no-browser` | Don't open a window (for servers and autostart without a desktop) |
@@ -166,6 +167,7 @@ ui_mode = "app"            # "app" = its own window (Edge/Chrome app mode); "bro
 
 [radio]
 port = ""                  # "" = auto-detect, or "COM5", "/dev/ttyUSB0", "none" (no radio)
+firmware = "auto"          # "auto" (ask the board), "meshtastic" or "meshcore"
 send_interval_s = 3.0      # minimum gap between transmissions (airtime courtesy)
 reconnect_max_s = 30       # longest wait between reconnect attempts
 nodedb_sync_s = 60         # how often to copy the radio's node list into the database
@@ -179,7 +181,8 @@ prevent_sleep = true       # keep the computer awake while LoRaRead runs (the sc
 idle_timeout_s = 600       # manual mode returns to automatic after this many idle seconds
 
 [storage]
-db_path = "data/loraread.db"
+db_path = "data/loraread.db"           # Meshtastic history
+meshcore_db_path = "data/meshcore.db"  # MeshCore history
 export_dir = "exports"
 ```
 
@@ -188,6 +191,7 @@ export_dir = "exports"
 | Path | Contents |
 |---|---|
 | `data/loraread.db` | Everything logged: messages, nodes, positions, telemetry, links, link checks, LLM calls, settings (SQLite) |
+| `data/meshcore.db` | The same for MeshCore, plus saved repeater and room logins |
 | `data/loraread.log` | Rotating log file (`data/console.log` holds output when run without a console) |
 | `exports/` | Files you export from the Export tab |
 | `config.toml` | Startup configuration |

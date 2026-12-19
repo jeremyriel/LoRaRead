@@ -73,12 +73,16 @@ function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj
 function handleEvent(e) {
   const d = e.data;
   switch (e.type) {
-    case "hello": applyStatus(d); break;
+    case "hello":
+      if (S.network && d.network !== S.network) return location.reload();  // switched while we were disconnected
+      applyStatus(d); break;
+    case "network": location.reload(); break;   // the board runs other firmware: different history, start clean
+    case "unreadable_dm": toast(`${d.name || "Someone"} sent you a DM the radio can't read. Add them on the Nodes tab.`, true); break;
     case "radio": {
       const was = S.status && S.status.radio && S.status.radio.state;
       if (S.status) { S.status.radio = d; renderRadio(); }
       if (S.activeTab === "flash") loadFlashTab();
-      if (d.state === "connected" && was !== "connected") { refreshNodes(); S.cfg = null; if (S.activeTab === "radio") loadRadioTab(); }
+      if (d.state === "connected" && was !== "connected") { refreshNodes(); S.cfg = null; if (S.activeTab === "radio") showTab("radio"); }
       break;
     }
     case "mode": S.mode = d; renderMode(); break;
@@ -113,8 +117,17 @@ function checkUiVersion(st) {
   if (stale) toast("LoRaRead's web page was updated – press Ctrl+F5 to load it");
 }
 $("#uiRefreshBtn").onclick = () => location.reload();
+const NET_NAMES = { meshtastic: "Meshtastic", meshcore: "MeshCore" };
+const isMC = () => S.network === "meshcore";
+const caps = () => (S.status && S.status.capabilities) || {};
+function applyNetwork(st) {
+  S.network = st.network || "meshtastic";
+  document.body.dataset.network = S.network;
+  $("#netTag").textContent = NET_NAMES[S.network];
+  $("#composeText").oninput();
+}
 function applyStatus(st) {
-  S.status = st; S.mode = st.mode; checkUiVersion(st);
+  S.status = st; S.mode = st.mode; applyNetwork(st); checkUiVersion(st);
   renderRadio(); renderMode(); renderStats(); renderFilterTag(st.reply_filter);
 }
 // top bar: shows when automatic replies are limited to ★ (and ◆) senders
@@ -133,7 +146,15 @@ function renderRadio() {
   setPill(txt, cls);
   $("#radioPill").title = r.error || "";
   $("#noDevice").classList.toggle("hidden", r.state === "connected");
-  const rows = [
+  const rows = isMC() ? [
+    ["State", r.state + (r.error ? ` – ${r.error}` : "")], ["Node", r.long_name || "–"], ["ID", r.my_id || "–"],
+    ["Hardware", r.hw_model || "–"], ["Firmware", r.firmware || "–"], ["Port", r.port || "–"],
+    ["Radio", r.radio ? `${r.radio.freq} MHz · BW ${r.radio.bw} · SF${r.radio.sf} · CR${r.radio.cr} · ${r.radio.tx_power} dBm` : "–"],
+    ["Contacts", r.contacts ? `${r.contacts.used} of ${r.contacts.max ?? "?"}` : "–"],
+    ["Battery", r.battery_mv ? `${(r.battery_mv / 1000).toFixed(2)} V` : "–"],
+    ["Home", S.status.home ? S.status.home.map((v) => v.toFixed(5)).join(", ") : "not set (Settings)"],
+    ["TX queue", r.queue ?? 0], ["Last packet", r.last_rx ? ago(r.last_rx) : "–"],
+  ] : [
     ["State", r.state + (r.error ? ` – ${r.error}` : "")], ["Node", r.long_name ? `${r.long_name} (${r.short_name})` : "–"],
     ["ID", r.my_id || "–"], ["Hardware", r.hw_model || "–"], ["Firmware", r.firmware || "–"], ["Port", r.port || "–"],
     ["Region", r.region || "–"], ["Preset", r.modem_preset || "–"], ["Hop limit", r.hop_limit ?? "–"], ["Role", r.role || "–"],
@@ -202,9 +223,9 @@ function showTab(name) {
   if (name === "map") loadMap();
   if (name === "export") fillExportConvs();
   if (name === "settings") loadSettings();
-  if (name === "radio") loadRadioTab();
+  if (name === "radio") (isMC() ? loadMcRadio : loadRadioTab)();
   if (name === "llm") { S.llmUnread = 0; renderLlmBadge(); loadLlmConsole(); }
-  if (name === "flash") loadFlashTab();
+  if (name === "flash") { loadFlashTab(); loadRepeaterPorts(); }
   if (name === "about") $("#aboutVersion").textContent = (S.status && S.status.version) || "?";
 }
 // any button with data-goto="<tab>" jumps to that tab
@@ -230,6 +251,59 @@ async function releaseRadio(release) {
 $("#fRelease").onclick = () => releaseRadio(true);
 $("#fReconnect").onclick = () => releaseRadio(false);
 $("#fPortsReload").onclick = loadFlashTab;
+
+// ---------------------------------------------------------------- set up a new MeshCore repeater (USB)
+async function loadRepeaterPorts() {
+  try {
+    const ports = await api("/api/ports"), sel = $("#rpPort"), cur = sel.value;
+    sel.innerHTML = ports.map((p) => `<option value="${esc(p.device)}">${esc(p.device)} – ${esc(p.description)}</option>`).join("");
+    if (ports.some((p) => p.device === cur)) sel.value = cur;
+  } catch {}
+}
+async function readRepeater() {
+  const status = $("#rpStatus"); status.textContent = "Reading…";
+  let d;
+  try { d = await api("/api/repeater/read", { method: "POST", body: { port: $("#rpPort").value } }); }
+  catch (e) { status.textContent = e.message; return; }
+  status.textContent = `${d.board}, firmware ${d.version}, key ${d.public_key.slice(0, 12)}`;
+  $("#rpName").value = d.name; $("#rpLat").value = d.lat; $("#rpLon").value = d.lon;
+  $("#rpFreq").value = d.freq; $("#rpSf").value = d.sf; $("#rpCr").value = d.cr; $("#rpTx").value = d.tx_power;
+  $("#rpBw").innerHTML = d.bandwidths.map((b) => `<option ${b === d.bw ? "selected" : ""}>${b}</option>`).join("");
+  $("#rpPreset").innerHTML = `<option value="">keep as read</option>` + d.presets.map((p, i) => `<option value="${i}">${esc(p.name)} – ${p.freq} MHz, BW ${p.bw}, SF${p.sf}, CR${p.cr}</option>`).join("");
+  $("#rpPreset").onchange = (e) => { const p = d.presets[e.target.value]; if (p) { $("#rpFreq").value = p.freq; $("#rpBw").value = String(p.bw); $("#rpSf").value = p.sf; $("#rpCr").value = p.cr; } };
+  $("#rpForm").classList.remove("hidden");
+}
+$("#rpRead").onclick = readRepeater;
+$("#rpScan").onclick = loadRepeaterPorts;
+$("#rpRelease").onclick = async () => { await releaseRadio(true); loadRepeaterPorts(); };
+$("#rpHome").onclick = () => {
+  const home = S.status && S.status.home;
+  if (!home) return toast("Set a home position in Settings first", true);
+  $("#rpLat").value = home[0]; $("#rpLon").value = home[1];
+};
+$("#rpWrite").onclick = async () => {
+  const admin = $("#rpAdmin").value;
+  if (admin !== $("#rpAdmin2").value) return toast("The admin passwords do not match", true);
+  if (!confirmInline(admin ? "Write these settings to the repeater?" : "No new admin password: if this repeater is new, anyone who knows the default can take it over. Write anyway?")) return;
+  const changes = { name: $("#rpName").value.trim(), lat: $("#rpLat").value, lon: $("#rpLon").value, freq: $("#rpFreq").value,
+    bw: $("#rpBw").value, sf: $("#rpSf").value, cr: $("#rpCr").value, tx_power: $("#rpTx").value,
+    admin_password: admin, guest_password: $("#rpGuest").value, set_clock: $("#rpClock").checked };
+  const btn = $("#rpWrite"); btn.disabled = true;
+  try {
+    if (!isManual()) { S.mode = await api("/api/mode", { method: "POST", body: { manual: true } }); renderMode(); }
+    const r = await api("/api/repeater/apply", { method: "POST", body: { port: $("#rpPort").value, changes } });
+    $("#rpAdmin").value = $("#rpAdmin2").value = $("#rpGuest").value = "";
+    toast(`Wrote ${r.applied.length} setting(s)${r.rebooting ? ". The repeater is restarting…" : ""}`);
+    if (r.rebooting) { $("#rpStatus").textContent = "Restarting, then reading it back…"; setTimeout(readRepeater, 6000); }
+    else await readRepeater();
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; }
+};
+$("#rpDone").onclick = async () => {
+  if (!confirmInline("Unplug the repeater and plug your base station back in first. Reconnect now?")) return;
+  $("#rpForm").classList.add("hidden"); $("#rpStatus").textContent = "";
+  await releaseRadio(false);
+};
 
 // ---------------------------------------------------------------- dashboard
 async function renderStats() {
@@ -305,6 +379,7 @@ function renderNodes() {
     if (S.nodeFilter === "friends" && !n.is_friend) return false;
     if (S.nodeFilter === "others" && (n.is_mine || n.is_friend || n.is_self)) return false;
     if (S.nodeFilter === "recent" && !(n.last_seen && now - n.last_seen < 7200)) return false;
+    if (S.nodeFilter === "pending" && n.contact_state !== "pending") return false;
     if (q && !`${n.long_name} ${n.short_name} ${n.node_id}`.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -319,9 +394,11 @@ function renderNodes() {
     return (va - vb) * dir;
   });
   $("#nodeCount").textContent = `${list.length} node(s)`;
+  const slots = S.status && S.status.radio && S.status.radio.contacts;
+  $("#contactSlots").textContent = slots ? `${slots.used} of ${slots.max ?? "?"} contact slots used` : "";
   $("#nodesTable tbody").innerHTML = list.map((n) => `<tr data-id="${esc(n.node_id)}" class="${n.is_self ? "self" : n.is_mine ? "mine" : n.is_friend ? "friend" : ""}">
     <td><span class="star ${n.is_mine ? "on" : ""}" data-star="${esc(n.node_id)}" title="Mark as my node">${n.is_self ? "◉" : "★"}</span>${n.is_self ? "" : `<span class="friend-mark ${n.is_friend ? "on" : ""}" data-friend="${esc(n.node_id)}" title="Mark as a friend's node">◆</span>`}</td>
-    <td class="nm"><span class="dot ${freshness(n)}"></span>${esc(n.long_name || "?")}<small>${esc(n.short_name || "")}</small>${n.alerts && n.alerts.length ? `<span class="al">${n.alerts.join(" ")}</span>` : ""}</td>
+    <td class="nm"><span class="dot ${freshness(n)}"></span>${esc(n.long_name || "?")}${isMC() ? kindTag(n) : `<small>${esc(n.short_name || "")}</small>`}${n.alerts && n.alerts.length ? `<span class="al">${n.alerts.join(" ")}</span>` : ""}</td>
     <td><code>${esc(n.node_id)}</code></td><td>${n.hops_away ?? "–"}${n.via_mqtt ? " <span class='muted small'>mqtt</span>" : ""}</td>
     <td>${n.is_self ? "" : sigHtml(nodeSignal(n.node_id))}</td><td>${num(n.last_snr, 1)}</td><td>${n.last_rssi ?? "–"}</td><td>${fmtDist(n.distance_km)}</td>
     <td>${n.battery != null ? (n.battery > 100 ? "PWR" : n.battery + "%") : "–"}</td><td>${num(n.voltage, 2)}</td>
@@ -334,6 +411,11 @@ function renderNodes() {
     if (fr) { ev.stopPropagation(); const n = S.nodes.get(fr.dataset.friend); setFlags(n.node_id, { is_friend: !n.is_friend }); return; }
     openNode(tr.dataset.id);
   }));
+}
+function kindTag(n) {
+  if (n.is_self) return "";
+  const kind = n.kind && n.kind !== "companion" ? `<span class="kind">${esc(n.kind)}</span>` : "";
+  return kind + (n.contact_state === "pending" ? `<span class="kind" title="Not in the radio's contact list">not added</span>` : "");
 }
 async function setFlags(id, flags) {
   try { const n = await api(`/api/nodes/${encodeURIComponent(id)}/flags`, { method: "POST", body: flags }); S.nodes.set(id, n); renderNodesAll(); }
@@ -371,7 +453,7 @@ async function openNode(id, refresh = false) {
     ["Channel util %", series("deviceMetrics", "channelUtilization"), "#f5b84a"], ["Air util TX %", series("deviceMetrics", "airUtilTx"), "#c78bff"],
     ["Temperature °C", series("environmentMetrics", "temperature"), "#ff7b5c"], ["Humidity %", series("environmentMetrics", "relativeHumidity"), "#3fb6ff"],
     ["Pressure hPa", series("environmentMetrics", "barometricPressure"), "#8698a5"]].filter((c) => c[1].length);
-  const kv = [["ID", n.node_id], ["Hardware", n.hw_model], ["Role", n.role], ["Hops away", n.hops_away], ["SNR / RSSI (last heard)", `${num(n.last_snr)} dB / ${n.last_rssi ?? "–"} dBm`],
+  const kv = [["ID", n.node_id], ...(isMC() ? [["Public key", n.pubkey || "–"], ["Kind", n.kind || "–"]] : []), ["Hardware", n.hw_model], ["Role", n.role], ["Hops away", n.hops_away], ["SNR / RSSI (last heard)", `${num(n.last_snr)} dB / ${n.last_rssi ?? "–"} dBm`],
     ["Distance", fmtDist(n.distance_km) + (n.bearing_deg != null ? ` @ ${n.bearing_deg}°` : "")], ["Position", n.lat != null ? `${n.lat.toFixed(5)}, ${n.lon.toFixed(5)}${n.alt != null ? `, ${n.alt} m` : ""}` : "–"],
     ["Battery", n.battery != null ? `${n.battery}% (${num(n.voltage, 2)} V)` : "–"], ["Uptime", n.uptime ? `${(n.uptime / 3600).toFixed(1)} h` : "–"],
     ["First seen", n.first_seen ? new Date(n.first_seen * 1000).toLocaleString() : "–"], ["Last heard", ago(n.last_seen)]];
@@ -382,12 +464,13 @@ async function openNode(id, refresh = false) {
       <label class="chk"><input type="checkbox" id="dFriend" ${n.is_friend ? "checked" : ""} ${n.is_self ? "disabled" : ""}> ◆ Friend</label>
       <label>Priority <select id="dPrio">${[0, 1, 2, 3].map((p) => `<option ${p === (n.priority || 0) ? "selected" : ""}>${p}</option>`).join("")}</select></label>
     </div>
+    ${isMC() && !n.is_self ? mcNodeControls(n) : ""}
     <dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v ?? "–")}</dd>`).join("")}${n.is_self ? "" : `<dt>Link (last ping)</dt><dd id="dLinkVal">${linkCell(id)}</dd>`}</dl>
     <div class="form row3" style="margin-top:12px">
       <button class="btn small" id="dDm">Message…</button>
       <button class="btn small" id="dPing" title="Send a ping that needs an ACK from the node itself">Ping</button>
       <button class="btn small" id="dTrace" title="Hop-by-hop route and SNR both ways">Traceroute</button>
-      <button class="btn small" id="dPos">Request position</button>
+      <button class="btn small" id="dPos" data-net="meshtastic">Request position</button>
     </div>
     <label class="small muted">Notes <textarea id="dNotes" rows="2">${esc(n.notes || "")}</textarea></label>
     <h4>Link checks</h4>
@@ -400,6 +483,8 @@ async function openNode(id, refresh = false) {
     ${d.messages.length ? d.messages.slice(-10).map((m) => `<div class="small"><span class="muted">${fmtTime(m.rx_time)}</span> <b>${m.direction === "in" ? esc(shortName(m.from_id)) : "me"}</b>: ${esc(m.text)}</div>`).join("") : `<p class="muted small">No DMs.</p>`}`;
   $("#drawer").classList.remove("hidden");
   if (refresh) { $("#drawer").scrollTop = scroll[0]; $("#drawerBody").scrollTop = scroll[1]; }
+  wireMcNodeControls(id);
+  if (isMC() && n.kind !== "repeater" && n.kind !== "room") $("#dTrace").classList.add("hidden");  // chat nodes can't be traced
   $("#dMine").onchange = (e) => setFlags(id, { is_mine: e.target.checked });
   $("#dFriend").onchange = (e) => setFlags(id, { is_friend: e.target.checked });
   $("#dPrio").onchange = (e) => setFlags(id, { priority: +e.target.value });
@@ -409,6 +494,28 @@ async function openNode(id, refresh = false) {
   $("#dPing").onclick = () => ping(id);
   loadNodeProbes(id);
   $("#dPos").onclick = async () => { try { await api("/api/request_position", { method: "POST", body: { dest: id } }); toast("Position requested"); } catch (e) { toast(e.message, true); } };
+}
+// MeshCore: the radio's contact list, and the saved login of a repeater or room server
+function mcNodeControls(n) {
+  const added = n.contact_state === "approved";
+  const server = n.kind === "repeater" || n.kind === "room" || n.kind === "sensor";
+  return `<div class="form row3">
+      <button class="btn small ${added ? "" : "primary"}" id="dContact" data-action="${added ? "remove" : "add"}">${added ? "Remove from radio" : "Add to radio"}</button>
+      <span class="muted small">${added ? "In the radio's contacts." : "Not a contact: the radio cannot read its DMs."}</span>
+    </div>` + (server ? `<div class="form row3">
+      <label>${n.kind} password <input id="dPass" type="password" maxlength="15" autocomplete="off" placeholder="${n.has_password ? "saved" : "blank = guest without password"}"></label>
+      <button class="btn small" id="dPassSave">Save login</button>
+      ${n.has_password ? `<button class="btn small" id="dPassClear">Forget</button>` : ""}
+    </div><p class="muted small" style="margin:0">Used only to read status and neighbors${n.kind === "room" ? " and to receive the room's posts" : ""}. Stored unencrypted on this computer.</p>` : "");
+}
+function wireMcNodeControls(id) {
+  const post = async (path, body, done) => {
+    try { const n = await api(`/api/nodes/${encodeURIComponent(id)}/${path}`, { method: "POST", body }); S.nodes.set(id, { ...S.nodes.get(id), ...n }); toast(done); renderNodesAll(); openNode(id, true); }
+    catch (e) { toast(e.message, true); }
+  };
+  const c = $("#dContact"); if (c) c.onclick = () => post("contact", { action: c.dataset.action }, c.dataset.action === "add" ? "Added to the radio's contacts" : "Removed from the radio");
+  const save = $("#dPassSave"); if (save) save.onclick = () => post("password", { password: $("#dPass").value }, "Login saved");
+  const clear = $("#dPassClear"); if (clear) clear.onclick = () => post("password", { password: null }, "Login forgotten");
 }
 function linkCell(id) { const sg = nodeSignal(id); return `${sigHtml(sg)} <span class="muted small">${esc(sigTitle(sg))}</span>`; }
 function closeDrawer() { $("#drawer").classList.add("hidden"); S.drawerNode = null; }
@@ -430,7 +537,8 @@ async function ping(id) {
 const SIG_COLORS = ["#f2647a", "#ff8a4c", "#f5b84a", "#d8dd55", "#93e07a", "#3fd18a"];
 const SIG_WORDS = ["no answer", "very weak", "weak", "fair", "good", "excellent"];
 const SNR_FLOOR = { SHORT_TURBO: -7.5, SHORT_FAST: -7.5, SHORT_SLOW: -10, MEDIUM_FAST: -12.5, MEDIUM_SLOW: -15,
-  LONG_FAST: -17.5, LONG_MODERATE: -17.5, LONG_TURBO: -17.5, LONG_SLOW: -20, VERY_LONG_SLOW: -20 };
+  LONG_FAST: -17.5, LONG_MODERATE: -17.5, LONG_TURBO: -17.5, LONG_SLOW: -20, VERY_LONG_SLOW: -20,
+  SF5: -2.5, SF6: -5, SF7: -7.5, SF8: -10, SF9: -12.5, SF10: -15, SF11: -17.5, SF12: -20 };
 function snrFloor() { const p = S.status && S.status.radio && S.status.radio.modem_preset; return SNR_FLOOR[p] ?? -17.5; }
 // Every hop of a traceroute with the SNR measured by the receiving node ("out" = towards the node, "back" = to the base station)
 function traceHops(r) {
@@ -577,7 +685,7 @@ function heardHtml(h, from, to) {
   if (h.neighborinfo && h.neighborinfo.snr != null)
     bits.push(`<span title="${esc(nodeName(to))}'s own NeighborInfo report: it hears ${esc(nodeName(from))} directly">neighbor-info ${(+h.neighborinfo.snr).toFixed(1)} dB ${ago(h.neighborinfo.time)}</span>`);
   if (h.relay)
-    bits.push(`<span title="${esc(nodeName(to))} rebroadcast 1-hop packets from ${esc(nodeName(from))} to this radio, so it heard them directly (no SNR for that hop)">relayed ${h.relay.count_24h}× in 24 h, last ${ago(h.relay.time)}</span>`);
+    bits.push(`<span title="${esc(nodeName(to))} rebroadcast 1-hop packets from ${esc(nodeName(from))} to this radio, so it heard them directly (no SNR for that hop)">relayed${h.relay.count_24h ? ` ${h.relay.count_24h}× in 24 h,` : ","} last ${ago(h.relay.time)}</span>`);
   return bits.length ? `<div class="mlink-x muted small">${bits.join(" · ")}</div>` : "";
 }
 function renderMeshLinks() {
@@ -671,7 +779,7 @@ function llmEntryHtml(c) {
       ? `<div class="ln bad"><span class="ar">⛔</span>topic rule: the DM mentioned “${esc(s.blocked.matched)}” – the LLM was not asked; a fixed redirect was sent</div>`
       : `<div class="ln bad"><span class="ar">⛔</span>topic rule: first reply “${esc(s.blocked.first_reply)}” mentioned “${esc(s.blocked.matched)}” – ${s.blocked.fixed_by === "retry" ? "asked again without history with the rule stressed" : "replaced with a fixed redirect"}</div>`);
     if (s.retry) lines.push(`<div class="ln warn"><span class="ar">↻</span>first reply “${esc(s.retry.first_reply)}” ${s.retry.repeated.startsWith("(") ? esc(s.retry.repeated) : `repeated an earlier reply (“${esc(s.retry.repeated)}”)`} – asked again without history${s.retry.used_second ? "" : " (no better answer, kept the first)"}</div>`);
-    if (s.trimmed) lines.push(`<div class="ln warn"><span class="ar">✂</span>trimmed ${s.raw_bytes} → ${s.bytes} bytes to fit the radio's 200-byte limit</div>`);
+    if (s.trimmed) lines.push(`<div class="ln warn"><span class="ar">✂</span>trimmed ${s.raw_bytes} → ${s.bytes} bytes to fit the radio's ${(S.status && S.status.max_text_bytes) || 200}-byte limit</div>`);
   } else if (c.status === "error") lines.push(`<div class="ln bad"><span class="ar">←</span>${esc(c.error || "error")}${c.latency_s != null ? ` (after ${c.latency_s.toFixed(2)} s)` : ""}</div>`);
   if (c.outcome) {
     const [cls, label] = LLM_OUTCOME[c.outcome] || ["warn", `■ not sent (${c.outcome.replace("skipped:", "")} mode was switched on)`];
@@ -741,7 +849,7 @@ async function loadConvs() {
   const ch = S.convs.filter((c) => c.kind === "channel"), dm = S.convs.filter((c) => c.kind === "dm");
   const item = (key, name, sub, count) => `<div class="conv ${S.conv === key ? "active" : ""}" data-key="${esc(key)}"><div><div class="n">${esc(name)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div><span class="c">${count ?? ""}</span></div>`;
   $("#convList").innerHTML = item("all", "All messages", "", "") +
-    `<div class="conv-sep">Channels</div>` + (ch.length ? ch.map((c) => item(c.key, c.channel === 0 ? "Primary (LongFast)" : `Channel ${c.channel}`, ago(c.last_time), c.count)).join("") : `<div class="muted small" style="padding:6px">none yet</div>`) +
+    `<div class="conv-sep">Channels</div>` + (ch.length ? ch.map((c) => item(c.key, c.channel === 0 ? (isMC() ? "Public channel" : "Primary (LongFast)") : `Channel ${c.channel}`, ago(c.last_time), c.count)).join("") : `<div class="muted small" style="padding:6px">none yet</div>`) +
     `<div class="conv-sep">Direct messages</div>` + (dm.length ? dm.map((c) => item(c.key, nodeName(c.peer), `${c.peer} · ${ago(c.last_time)}`, c.count)).join("") : `<div class="muted small" style="padding:6px">none yet</div>`);
   $$("#convList .conv").forEach((el) => (el.onclick = () => { S.conv = el.dataset.key; loadConvs(); loadThread(); }));
   fillDestSelect();
@@ -749,7 +857,7 @@ async function loadConvs() {
 function convTitle(key) {
   if (key === "all") return "All messages";
   const [k, v] = key.split(":");
-  return k === "ch" ? (v === "0" ? "Primary channel (LongFast)" : `Channel ${v}`) : `DM · ${nodeName(v)}`;
+  return k === "ch" ? (v === "0" ? (isMC() ? "Public channel" : "Primary channel (LongFast)") : `Channel ${v}`) : `DM · ${nodeName(v)}`;
 }
 async function loadThread() {
   $("#threadTitle").textContent = convTitle(S.conv);
@@ -769,12 +877,12 @@ async function loadThread() {
 function bubble(m) {
   const el = document.createElement("div");
   el.className = `bubble ${m.direction} ${m.source || ""}`; el.dataset.id = m.id;
-  const who = m.direction === "out" ? `me${m.source && m.source !== "manual" ? ` (${m.source})` : ""}` : nodeName(m.from_id);
+  const who = m.direction === "out" ? `me${m.source && m.source !== "manual" ? ` (${m.source})` : ""}` : m.sender_name || nodeName(m.from_id);
   const target = m.is_dm ? (m.direction === "out" ? `→ ${nodeName(m.to_id)}` : "DM") : `ch ${m.channel}`;
   const sig = m.direction === "in" ? [m.snr != null ? `SNR ${m.snr}` : "", m.hops != null ? `${m.hops} hop` : "", m.via_mqtt ? "MQTT" : ""].filter(Boolean).join(" · ") : "";
   const st = m.direction === "out" ? `<span class="st ${(m.status || "").split(":")[0]}" title="${esc(m.status)}">${esc((m.status || "").split(":")[0])}</span>` : replyTag(m);
   el.innerHTML = `<div class="h"><b data-peer="${esc(m.direction === "in" ? m.from_id : m.to_id)}">${esc(who)}</b><span>${target}</span><span>${fmtTime(m.rx_time)}</span><span>${sig}</span>${st}</div><div class="txt">${esc(m.text)}</div>`;
-  el.querySelector("b").onclick = (e) => { const p = e.target.dataset.peer; if (p && p !== "^all") openNode(p); };
+  el.querySelector("b").onclick = (e) => { const p = e.target.dataset.peer; if (p && p !== "^all" && p !== "null") openNode(p); };
   return el;
 }
 function msgInConv(m, conv) {
@@ -786,7 +894,7 @@ function msgInConv(m, conv) {
 function onMessage(m) {
   if (m.direction === "in") {
     if (S.activeTab !== "messages") { S.unread++; renderUnread(); }
-    if (m.is_dm) toast(`DM from ${nodeName(m.from_id)}: ${m.text}`);
+    if (m.is_dm) toast(`DM from ${m.sender_name || nodeName(m.from_id)}: ${m.text}`);
   }
   if (S.activeTab === "messages") {
     if (msgInConv(m, S.conv) && !$("#msgSearch").value) {
@@ -822,7 +930,7 @@ function fillDestSelect() {
   const sel = $("#composeDest"); const cur = sel.value;
   const chans = [...new Set([0, ...S.convs.filter((c) => c.kind === "channel").map((c) => c.channel)])].sort();
   const nodes = [...S.nodes.values()].filter((n) => !n.is_self).sort((a, b) => (b.is_mine || 0) - (a.is_mine || 0) || (b.is_friend || 0) - (a.is_friend || 0) || (b.last_seen || 0) - (a.last_seen || 0));
-  sel.innerHTML = chans.map((c) => `<option value="ch:${c}">Broadcast · ch ${c}${c === 0 ? " (LongFast)" : ""}</option>`).join("") +
+  sel.innerHTML = chans.map((c) => `<option value="ch:${c}">Broadcast · ch ${c}${c === 0 ? (isMC() ? " (Public)" : " (LongFast)") : ""}</option>`).join("") +
     `<optgroup label="Direct message">${nodes.map((n) => `<option value="dm:${esc(n.node_id)}">${n.is_mine ? "★ " : n.is_friend ? "◆ " : ""}${esc(n.long_name || n.node_id)}</option>`).join("")}</optgroup>`;
   if (S.conv !== "all" && [...sel.options].some((o) => o.value === S.conv)) sel.value = S.conv;
   else if (S.conv.startsWith("dm:")) { sel.insertAdjacentHTML("beforeend", `<option value="${esc(S.conv)}">${esc(nodeName(S.conv.slice(3)))}</option>`); sel.value = S.conv; }
@@ -1032,6 +1140,7 @@ async function loadSettings() {
   $("#sPhrases").value = (s.canned_phrases || s.default_phrases).join("\n");
   loadOllamaModels(true);
   $("#sOllamaHost").value = s.ollama_host; $("#sOllamaModel").value = s.ollama_model; $("#sOllamaPrompt").value = s.ollama_system_prompt; $("#sOllamaHist").value = s.ollama_history; $("#sOllamaHistAge").value = s.ollama_history_max_age_min ?? 30;
+  $("#sDmFallback").checked = !!s.ping_dm_fallback;
   $("#sStatusCmds").checked = !!s.status_commands; $("#sLlmStatus").checked = !!s.llm_status_context;
   const st = S.status || {};
   loadDesktop();
@@ -1100,7 +1209,7 @@ $("#sSave").onclick = async () => {
     offline_alert_min: +$("#sOffline").value || 60, low_battery_pct: +$("#sLowBatt").value || 20,
     probe_interval_min: +$("#sProbeInt").value || 0, probe_kind: $("#sProbeKind").value, friend_probe_interval_min: +$("#sFriendInt").value || 0, canned_phrases: same ? null : phrases,
     ollama_host: $("#sOllamaHost").value.trim(), ollama_model: $("#sOllamaModel").value.trim(), ollama_system_prompt: $("#sOllamaPrompt").value, ollama_history: +$("#sOllamaHist").value || 0,
-    status_commands: $("#sStatusCmds").checked, llm_status_context: $("#sLlmStatus").checked,
+    status_commands: $("#sStatusCmds").checked, ping_dm_fallback: $("#sDmFallback").checked, llm_status_context: $("#sLlmStatus").checked,
     ollama_history_max_age_min: +$("#sOllamaHistAge").value || 0,
   };
   try { S.settings = await api("/api/settings", { method: "POST", body }); toast("Settings saved"); renderStats(); refreshNodes(); loadProbeSummary(); }
@@ -1175,14 +1284,66 @@ async function applySetup() {
 }
 $("#goSetup").onclick = () => showTab("radio");
 
+// ---------------------------------------------------------------- radio tab (MeshCore)
+async function loadMcRadio() {
+  renderMode();
+  const r = (S.status && S.status.radio) || {};
+  try { const ports = await api("/api/ports"); $("#mcPorts").innerHTML = ports.map((p) => `<div>${p.likely_meshtastic ? "✅" : "▫️"} <code>${esc(p.device)}</code> ${esc(p.description)}</div>`).join("") || "<span class='muted'>No serial ports found.</span>"; } catch {}
+  loadSettingsLog();
+  if (r.state !== "connected") { $("#mcBody").textContent = "Connect the radio to load its settings."; $("#mcChannels").innerHTML = ""; return; }
+  let d; try { d = await api("/api/meshcore/radio"); } catch (e) { $("#mcBody").textContent = e.message; return; }
+  const modes = (cur) => Object.entries(d.telemetry_modes).map(([v, l]) => `<option value="${v}" ${+v === cur ? "selected" : ""}>${l}</option>`).join("");
+  $("#mcBody").innerHTML = `<div class="form row3">
+      <label>Name <input id="mcName" maxlength="31" value="${esc(d.name || "")}"></label>
+      <label>TX power (dBm, max ${d.max_tx_power}) <input id="mcPower" type="number" min="1" max="${d.max_tx_power}" value="${d.tx_power}"></label>
+      <label class="chk"><input type="checkbox" id="mcShare" ${d.share_position ? "checked" : ""}> Include position in adverts</label>
+    </div>
+    <div class="form row3">
+      <label>Preset <select id="mcPreset"><option value="">choose…</option>${d.presets.map((p, i) => `<option value="${i}">${esc(p.name)} – ${p.freq} MHz, BW ${p.bw}, SF${p.sf}, CR${p.cr}</option>`).join("")}</select></label>
+      <label>Frequency MHz <input id="mcFreq" type="number" step="0.001" value="${d.freq}"></label>
+      <label>Bandwidth kHz <select id="mcBw">${d.bandwidths.map((b) => `<option ${b === d.bw ? "selected" : ""}>${b}</option>`).join("")}</select></label>
+      <label>Spreading factor <input id="mcSf" type="number" min="5" max="12" value="${d.sf}"></label>
+      <label>Coding rate 4/ <input id="mcCr" type="number" min="5" max="8" value="${d.cr}"></label>
+    </div>
+    <div class="form row3">
+      <label>Telemetry: battery <select id="mcTel">${modes(d.telemetry_base)}</select></label>
+      <label>Telemetry: location <select id="mcTelLoc">${modes(d.telemetry_location)}</select></label>
+      <label>Telemetry: sensors <select id="mcTelEnv">${modes(d.telemetry_environment)}</select></label>
+    </div>
+    <button class="btn primary needs-manual" id="mcSave">Write to radio</button>`;
+  $("#mcPreset").onchange = (e) => { const p = d.presets[e.target.value]; if (p) { $("#mcFreq").value = p.freq; $("#mcBw").value = String(p.bw); $("#mcSf").value = p.sf; $("#mcCr").value = p.cr; } };
+  $("#mcSave").onclick = () => {
+    const changes = { name: $("#mcName").value.trim(), tx_power: +$("#mcPower").value, share_position: $("#mcShare").checked,
+      freq: +$("#mcFreq").value, bw: +$("#mcBw").value, sf: +$("#mcSf").value, cr: +$("#mcCr").value,
+      telemetry_base: +$("#mcTel").value, telemetry_location: +$("#mcTelLoc").value, telemetry_environment: +$("#mcTelEnv").value };
+    if (!confirmInline("Write these settings to the radio? A wrong frequency or preset cuts you off from your mesh.")) return;
+    mcPost("radio", { changes }, "Saved");
+  };
+  $("#mcChannels").innerHTML = d.channels.map((c) => `<div><b>${c.index}</b> ${esc(c.name)}</div>`).join("") || "<span class='muted'>No channels set.</span>";
+  renderMode();
+}
+async function mcPost(path, body, done) {
+  try { const r = await api(`/api/meshcore/${path}`, { method: "POST", body }); toast(r.applied ? `Saved ${r.applied.length} change(s)` : done); setTimeout(loadMcRadio, 800); }
+  catch (e) { toast(e.message, true); }
+}
+$("#mcReload").onclick = loadMcRadio;
+$("#mcChSave").onclick = () => mcPost("channel", { index: +$("#mcChSlot").value, name: $("#mcChName").value.trim(), secret: $("#mcChKey").value.trim() }, "Channel saved");
+$("#mcAdvert").onclick = () => mcPost("advert", { flood: false }, "Advert sent");
+$("#mcFlood").onclick = () => mcPost("advert", { flood: true }, "Flood advert sent");
+$("#mcPosHome").onclick = () => mcPost("radio", { position_from_home: true }, "Position set");
+$("#mcReboot").onclick = () => { if (confirmInline("Reboot the radio?")) mcPost("reboot", {}, "Rebooting – LoRaRead will reconnect"); };
+
 // ---------------------------------------------------------------- radio tab
+async function loadSettingsLog() {
+  try { const log = await api("/api/radio/settings_log"); $("#rLog").innerHTML = log.length ? log.map((l) => `<div><span class="muted">${new Date(l.time * 1000).toLocaleString()}</span> ${esc(l.scope)}.${esc(l.field)}: ${esc(l.old)} → ${esc(l.new)}</div>`).join("") : "<span class='muted'>No changes made from LoRaRead yet.</span>"; } catch {}
+}
 async function loadRadioTab() {
   renderMode();
   loadSetup();
   const r = (S.status && S.status.radio) || {};
   $("#rLong").value = r.long_name || ""; $("#rShort").value = r.short_name || "";
   try { const ports = await api("/api/ports"); $("#rPorts").innerHTML = ports.length ? ports.map((p) => `<div>${p.likely_meshtastic ? "✅" : "▫️"} <code>${esc(p.device)}</code> ${esc(p.description)}${p.chip ? ` <span class="muted">(${esc(p.chip)})</span>` : ""}</div>`).join("") : "<span class='muted'>No serial ports found.</span>"; } catch {}
-  try { const log = await api("/api/radio/settings_log"); $("#rLog").innerHTML = log.length ? log.map((l) => `<div><span class="muted">${new Date(l.time * 1000).toLocaleString()}</span> ${esc(l.scope)}.${esc(l.field)}: ${esc(l.old)} → ${esc(l.new)}</div>`).join("") : "<span class='muted'>No changes made from LoRaRead yet.</span>"; } catch {}
+  loadSettingsLog();
   if (r.state !== "connected") { $("#rChannels").innerHTML = "<span class='muted small'>Radio not connected.</span>"; $("#rConfig").innerHTML = ""; return; }
   try {
     const c = await api("/api/radio/channels");

@@ -10,6 +10,8 @@ without a radio.
 
 ---
 
+With a MeshCore radio some tabs differ. See [MESHCORE.md](MESHCORE.md).
+
 ## The top bar and modes
 
 - **Radio pill** (left): green `● NAME on COM4` when connected. Other states: *connecting*, *no radio*, *port released* (for flashing),

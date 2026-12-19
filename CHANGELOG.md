@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0: MeshCore support
+
+- **Two networks:** LoRaRead now works with a board running **MeshCore** (USB companion firmware) as well as Meshtastic. It detects which
+  one the board runs and keeps a separate history for each. See [docs/MESHCORE.md](docs/MESHCORE.md).
+- **MeshCore:** DMs with auto-reply and LLM, channels, contact approval, repeater status and neighbors, room server posts, silent link
+  checks, path traces, radio settings, and a MeshCore demo (`--demo --network meshcore`).
+- **Set up a new MeshCore repeater** (Flash tab): configure a freshly flashed repeater over USB before mounting it.
+- Tested against a simulated MeshCore radio. Not yet tested on real MeshCore hardware.
+- New settings: `[radio] firmware` and `[storage] meshcore_db_path` in `config.toml`, and `--network` on the command line.
+- New dependency: `meshcore`.
+
 ## 1.0.1: tray icon and one-click launchers
 
 - **One-click launchers and a tray icon:** a LoRaRead icon in the Windows system tray / macOS menu bar while it runs (Open, Open in

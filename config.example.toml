@@ -14,6 +14,7 @@ tray = true                # icon in the Windows tray / macOS menu bar while LoR
 
 [radio]
 port = ""                  # "" = auto-detect (CP210x/CH34x/ESP32 USB). Or e.g. "COM5", "/dev/ttyUSB0"
+firmware = "auto"          # what the board runs: "auto" (ask it), "meshtastic" or "meshcore"
 send_interval_s = 3.0      # minimum gap between transmissions (airtime courtesy)
 reconnect_max_s = 30       # max back-off between reconnect attempts
 nodedb_sync_s = 60         # how often to mirror the radio's node DB into SQLite
@@ -28,5 +29,6 @@ prevent_sleep = true       # keep the PC awake while LoRaRead runs (display can 
 idle_timeout_s = 600       # manual mode reverts to automatic after this many idle seconds
 
 [storage]
-db_path = "data/loraread.db"
+db_path = "data/loraread.db"          # Meshtastic history
+meshcore_db_path = "data/meshcore.db"  # MeshCore history (kept separate)
 export_dir = "exports"

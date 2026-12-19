@@ -289,3 +289,8 @@ ol.steps li::marker { color: var(--accent); font-weight: 700; }
 .about-version { text-align: center; margin-top: 0; }
 .about-credit { font-size: 17px; }
 .ok-text { color: var(--accent); }
+
+/* sections that only apply to one network */
+body[data-network="meshtastic"] [data-net="meshcore"], body[data-network="meshcore"] [data-net="meshtastic"] { display: none !important; }
+.net-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: 10px; }
+.kind { font-size: 11px; color: var(--muted-hi); border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 5px; margin-left: 6px; }

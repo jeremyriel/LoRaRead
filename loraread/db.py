@@ -88,6 +88,7 @@ NODE_UPDATABLE = {
     "num", "long_name", "short_name", "hw_model", "role", "is_self", "last_snr", "last_rssi",
     "hops_away", "via_mqtt", "lat", "lon", "alt", "pos_time", "battery", "voltage", "ch_util",
     "air_util_tx", "uptime", "temperature", "humidity", "pressure", "last_seen",
+    "pubkey", "kind", "contact_state", "contact_json",   # MeshCore
 }
 
 
@@ -114,9 +115,33 @@ class Database:
         # last byte of the node that relayed a packet to us (firmware 2.6+); tells which relay heard the sender
         if "relay_node" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(packets)")}:
             self._conn.execute("ALTER TABLE packets ADD COLUMN relay_node INTEGER")
+        # MeshCore: full public key, node kind, whether it is in the radio's contact list; sender of channel messages
+        node_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(nodes)")}
+        for c in ("pubkey", "kind", "contact_state", "contact_json"):
+            if c not in node_cols:
+                self._conn.execute(f"ALTER TABLE nodes ADD COLUMN {c} TEXT")
+        if "sender_name" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(messages)")}:
+            self._conn.execute("ALTER TABLE messages ADD COLUMN sender_name TEXT")
+        # repeater / room server passwords; write-only through the API
+        self._conn.execute("CREATE TABLE IF NOT EXISTS node_secrets(node_id TEXT PRIMARY KEY, password TEXT)")
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS link_gaps(id INTEGER PRIMARY KEY AUTOINCREMENT, start REAL, end REAL, reason TEXT)"
         )
+
+    # ---- remote login passwords (MeshCore repeaters / rooms) ---------------
+    def get_secret(self, node_id: str) -> str | None:
+        row = self.one("SELECT password FROM node_secrets WHERE node_id=?", (node_id,))
+        return row["password"] if row else None
+
+    def set_secret(self, node_id: str, password: str | None) -> None:
+        if password is None:
+            self.execute("DELETE FROM node_secrets WHERE node_id=?", (node_id,))
+        else:
+            self.execute("INSERT INTO node_secrets(node_id,password) VALUES(?,?) "
+                         "ON CONFLICT(node_id) DO UPDATE SET password=excluded.password", (node_id, password))
+
+    def secret_nodes(self) -> set[str]:
+        return {r["node_id"] for r in self.query("SELECT node_id FROM node_secrets")}
 
     # ---- coverage gaps (times LoRaRead could not hear the radio) ----------
     def add_gap(self, start: float, end: float, reason: str) -> int:
@@ -393,6 +418,7 @@ class Settings:
         "status_commands": True,      # ★ nodes can DM "status", "links", "<node>?", "help" for exact readouts
         "llm_status_context": True,   # DMs from ★ nodes: live network status is added to the LLM system prompt
         "probe_kind": "auto",         # auto (ping direct nodes, traceroute relayed ones) | ping | traceroute
+        "ping_dm_fallback": False,    # MeshCore: if silent checks get no answer, send a ★ node a short visible DM
         "ollama_host": "http://127.0.0.1:11434",
         "ollama_model": "llama3.2",
         "ollama_system_prompt": (
@@ -413,9 +439,11 @@ class Settings:
         "ollama_timeout_s": 45,
     }
 
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, defaults: dict[str, Any] | None = None) -> None:
         self.db = db
         self._lock = threading.Lock()
+        if defaults:
+            self.DEFAULTS = {**Settings.DEFAULTS, **defaults}   # per-network defaults
 
     def get(self, key: str, default: Any = None) -> Any:
         row = self.db.one("SELECT value FROM app_settings WHERE key=?", (key,))

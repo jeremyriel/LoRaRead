@@ -11,6 +11,9 @@ LoRaRead is a single-user tool for your own computer. It has **no login**. It pr
 - Transmitting and writing radio settings require **manual mode**, so they can't happen by accident.
 - Radio settings that would lock you out of a button-less board (`device.is_managed = true`, `device.serial_enabled = false`) are blocked.
 - Wi-Fi and MQTT passwords from the radio are never shown in the UI.
+- MeshCore repeater and room logins are stored **unencrypted** in `data/meshcore.db`. They are never sent back to the browser, but anyone
+  who can open the web page can use them for read-only checks.
+- Adding or removing a MeshCore contact is a single click and does not require manual mode.
 - LLM calls go only to the Ollama URL you configure (local by default). No telemetry or analytics are sent anywhere.
 
 Anyone who can open the web page can read your logs and change settings. **Don't expose LoRaRead to the internet**: no port forwarding,

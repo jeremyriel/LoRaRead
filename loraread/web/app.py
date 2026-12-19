@@ -46,7 +46,7 @@ EDITABLE_SETTINGS = {
     "ollama_host": (str,), "ollama_model": (str,), "ollama_system_prompt": (str,),
     "ollama_history": (int,), "ollama_timeout_s": (int, float), "ollama_history_max_age_min": (int, float),
     "probe_interval_min": (int, float), "probe_kind": (str,), "friend_probe_interval_min": (int, float),
-    "status_commands": (bool,), "llm_status_context": (bool,),
+    "status_commands": (bool,), "llm_status_context": (bool,), "ping_dm_fallback": (bool,),
 }
 
 
@@ -56,8 +56,19 @@ def _json_default(o: Any) -> Any:
     return str(o)
 
 
+class _Current:
+    """Looks up core.<name> on every use: the database, radio, modes and settings are replaced when the board
+    turns out to run the other firmware."""
+
+    def __init__(self, core, name: str) -> None:
+        self._core, self._name = core, name
+
+    def __getattr__(self, attr: str):
+        return getattr(getattr(self._core, self._name), attr)
+
+
 def create_app(core, hosts: list[str] | None = None, port: int | None = None) -> FastAPI:
-    db, radio, modes, settings = core.db, core.radio, core.modes, core.settings
+    db, radio, modes, settings = (_Current(core, n) for n in ("db", "radio", "modes", "settings"))
 
     # ------------------------------------------------------------------ websocket hub
     clients: set[asyncio.Queue] = set()
@@ -129,6 +140,9 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
 
     def enrich_node(n: dict, home, now: float) -> dict:
         n = dict(n)
+        n.pop("contact_json", None)          # radio-internal record
+        if radio.network == "meshcore":
+            n["has_password"] = db.get_secret(n["node_id"]) is not None
         lat, lon = n.get("lat"), n.get("lon")
         if n.get("is_self") and not valid_pos(lat, lon) and home:
             n["lat"], n["lon"], n["pos_is_home"] = home[0], home[1], True
@@ -157,7 +171,9 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
             "stats": db.stats(), "home": core.home(), "hosts": hosts or [], "port": port,
             "gaps": db.list_gaps(10),
             "llm": core.dispatcher.llm.status() if hasattr(core, "dispatcher") else None,
-            "max_text_bytes": MAX_TEXT_BYTES, "time": time.time(), "ui_version": ui_version(),
+            "max_text_bytes": getattr(radio, "max_text_bytes", MAX_TEXT_BYTES), "time": time.time(),
+            "ui_version": ui_version(), "network": getattr(radio, "network", "meshtastic"),
+            "capabilities": dict(getattr(radio, "capabilities", {})),
             "reply_filter": settings.get("reply_filter") or "all",
         }
 
@@ -201,7 +217,7 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
                 nid = r.get(k)
                 if nid and nid not in names:
                     names[nid] = db.node_name(nid)
-            r["from_name"] = names.get(r["from_id"], r["from_id"])
+            r["from_name"] = r.get("sender_name") or names.get(r["from_id"], r["from_id"])
             r["to_name"] = names.get(r["to_id"], r["to_id"])
         return rows
 
@@ -342,6 +358,8 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
         require_radio()
         if modes.manual:
             modes.touch()
+        if not radio.capabilities.get("request_position"):
+            raise HTTPException(400, "This network has no position request.")
         radio.request_position(body["dest"])
         return {"queued": True}
 
@@ -456,7 +474,8 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
         """Ask the configured model for a reply to a sample DM (nothing is transmitted)."""
         from ..responders.base import ReplyContext
         llm = core.dispatcher.llm
-        ctx = ReplyContext(peer_id="!test", peer_name="Test", text=body.get("text") or "Hey, are you there?")
+        ctx = ReplyContext(peer_id="!test", peer_name="Test", text=body.get("text") or "Hey, are you there?",
+                           max_bytes=getattr(radio, "max_text_bytes", MAX_TEXT_BYTES))
         meta = {"kind": "test"}
         ns = getattr(core, "netstatus", None)
         if ns and settings.get("llm_status_context") and body.get("with_status", True) and ns.is_network_question(ctx.text):
@@ -468,6 +487,149 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
             raise HTTPException(502, llm.last_error or "no reply")
         return {"reply": text, "model": llm.last_model, "latency_s": llm.last_latency_s,
                 "bytes": len(text.encode())}
+
+    # ------------------------------------------------------------------ MeshCore
+    def require_network(name: str) -> None:
+        if getattr(radio, "network", "meshtastic") != name:
+            raise HTTPException(409, f"The connected radio is not running {name}.")
+
+    async def mesh_call(fn, timeout: float = 60):
+        require_network("meshcore")
+        backend = core.radio
+        return await radio_call(lambda _iface: fn(backend), timeout=timeout)
+
+    def node_or_404(node_id: str) -> dict:
+        n = db.get_node(node_id)
+        if not n:
+            raise HTTPException(404, "unknown node")
+        return n
+
+    def publish_node(node_id: str) -> dict:
+        n = enrich_node(db.get_node(node_id), core.home(), time.time())
+        core.bus.publish("node", n)
+        return n
+
+    # Approving a contact is an explicit click per node, so it does not need manual mode (which would pause
+    # the automatic replies you are approving the node for).
+    @app.post("/api/nodes/{node_id}/contact")
+    async def api_contact(node_id: str, body: dict = Body(...)):
+        node_or_404(node_id)
+        action = body.get("action")
+        if action not in ("add", "remove"):
+            raise HTTPException(400, "action must be add or remove")
+        await mesh_call(lambda r: (r.add_contact if action == "add" else r.remove_contact)(r.iface.mc, node_id))
+        db.log_setting("contacts", action, None, db.node_name(node_id))
+        return publish_node(node_id)
+
+    @app.post("/api/nodes/{node_id}/password")
+    def api_password(node_id: str, body: dict = Body(...)):
+        """Save (or with null, forget) a repeater / room login. It is never sent back."""
+        require_network("meshcore")
+        if node_or_404(node_id).get("kind") not in ("repeater", "room", "sensor"):
+            raise HTTPException(400, "only repeaters, rooms and sensors have logins")
+        password = body.get("password")
+        if password is not None and len(str(password).encode()) > 15:
+            raise HTTPException(400, "password is at most 15 characters")
+        db.set_secret(node_id, None if password is None else str(password))
+        if password is not None and radio.state == "connected":
+            core.radio.login_rooms()
+        return publish_node(node_id)
+
+    @app.get("/api/meshcore/radio")
+    async def api_mc_radio():
+        from ..backends.meshcore import config as mc
+        return await mesh_call(mc.summary, timeout=15)
+
+    @app.post("/api/meshcore/radio")
+    async def api_mc_radio_set(body: dict = Body(...)):
+        from ..backends.meshcore import config as mc
+        require_manual()
+        changes = dict(body.get("changes") or {})
+        if body.get("position_from_home"):
+            lat, lon = settings.get("home_lat"), settings.get("home_lon")
+            if not valid_pos(lat, lon):
+                raise HTTPException(400, "Set a valid home lat/lon in Settings first.")
+            changes.update(lat=lat, lon=lon)
+        applied = await mesh_call(lambda r: mc.apply(r, changes))
+        for field, old, new in applied:
+            db.log_setting("radio", field, old, new)
+        core.bus.publish("radio", radio.status())
+        return {"applied": [{"field": f, "old": o, "new": n} for f, o, n in applied]}
+
+    @app.post("/api/meshcore/channel")
+    async def api_mc_channel(body: dict = Body(...)):
+        from ..backends.meshcore import config as mc
+        require_manual()
+        index, name = int(body.get("index", 0)), str(body.get("name") or "")
+        await mesh_call(lambda r: mc.set_channel(r, index, name, body.get("secret") or None))
+        db.log_setting("channels", f"slot {index}", None, name or "(cleared)")
+        return {"ok": True}
+
+    @app.post("/api/meshcore/advert")
+    async def api_mc_advert(body: dict = Body(default={})):
+        from ..backends.meshcore import config as mc
+        require_manual()
+        await mesh_call(lambda r: mc.advert(r, bool(body.get("flood"))))
+        return {"ok": True}
+
+    @app.post("/api/meshcore/reboot")
+    async def api_mc_reboot():
+        from ..backends.meshcore import config as mc
+        require_manual()
+        await mesh_call(mc.reboot)
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ set up a new MeshCore repeater (over USB)
+    repeater_lock = threading.Lock()
+    demo_repeater: dict = {}
+
+    def repeater_job(request: Request, port: str, work):
+        """Open a repeater's console on `port`, run work(console), close it. Never the base station's own port."""
+        from ..backends.meshcore import repeater as rp
+
+        require_local(request)           # it is plugged into this computer
+        from ..radio import list_serial_ports
+        demo = getattr(core.radio, "demo_ports", None)
+        if port not in [p["device"] for p in (demo if demo is not None else list_serial_ports())]:
+            raise HTTPException(400, "Choose one of the serial ports listed.")
+        if not (radio.state in ("paused", "disabled") or (radio.state == "connected" and radio.port != port)):
+            raise HTTPException(409, "LoRaRead may be using that port. Press Release radio port first.")
+        if not repeater_lock.acquire(blocking=False):
+            raise HTTPException(409, "Already talking to the repeater.")
+        try:
+            if demo is not None:         # demo mode: a pretend repeater
+                state = demo_repeater.get("state")
+                ser = rp.FakeRepeaterSerial(state)
+                demo_repeater["state"] = ser.state
+            else:
+                ser = rp.open_serial(port)
+            try:
+                return work(rp.Console(ser))
+            finally:
+                ser.close()
+        except HTTPException:
+            raise
+        except (rp.RepeaterError, ValueError, OSError) as e:
+            raise HTTPException(400, str(e))
+        finally:
+            repeater_lock.release()
+
+    @app.post("/api/repeater/read")
+    def api_repeater_read(request: Request, body: dict = Body(...)):
+        from ..backends.meshcore import repeater as rp
+        return repeater_job(request, str(body.get("port") or ""), rp.read)
+
+    @app.post("/api/repeater/apply")
+    def api_repeater_apply(request: Request, body: dict = Body(...)):
+        from ..backends.meshcore import repeater as rp
+        require_local(request)
+        require_manual()
+        changes = body.get("changes") or {}
+        applied = repeater_job(request, str(body.get("port") or ""), lambda c: rp.apply(c, changes))
+        for field, old, new in applied:
+            db.log_setting("repeater", field, old, new)
+        return {"applied": [{"field": f, "old": o, "new": n} for f, o, n in applied],
+                "rebooting": any(f == "radio" for f, _, _ in applied)}
 
     # ------------------------------------------------------------------ export
     @app.get("/api/export")
@@ -489,10 +651,12 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
 
     @app.get("/api/radio/config")
     async def api_radio_config():
+        require_network("meshtastic")
         return await radio_call(radioconfig.describe, timeout=15)
 
     @app.post("/api/radio/config")
     async def api_radio_config_set(body: dict = Body(...)):
+        require_network("meshtastic")
         require_manual()
         scope, section, changes = body.get("scope"), body.get("section"), body.get("changes") or {}
         applied = await radio_call(lambda i: radioconfig.set_fields(i, scope, section, changes))
@@ -505,10 +669,12 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
 
     @app.get("/api/radio/setup")
     async def api_radio_setup():
+        require_network("meshtastic")
         return await radio_call(radioconfig.setup_summary, timeout=15)
 
     @app.post("/api/radio/setup")
     async def api_radio_setup_apply(body: dict = Body(...)):
+        require_network("meshtastic")
         require_manual()
         changes = body.get("changes") or {}
         applied = await radio_call(lambda i: radioconfig.apply_setup(
@@ -531,12 +697,14 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
 
     @app.get("/api/radio/channels")
     async def api_channels():
+        require_network("meshtastic")
         chans = await radio_call(radioconfig.channels, timeout=10)
         url = await radio_call(radioconfig.channel_url, timeout=10)
         return {"channels": chans, "url": url}
 
     @app.post("/api/radio/channel_url")
     async def api_channel_url(body: dict = Body(...)):
+        require_network("meshtastic")
         require_manual()
         url = body.get("url", "").strip()
         await radio_call(lambda i: radioconfig.set_channel_url(i, url, bool(body.get("add_only"))))
@@ -545,6 +713,7 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
 
     @app.post("/api/radio/owner")
     async def api_owner(body: dict = Body(...)):
+        require_network("meshtastic")
         require_manual()
         await radio_call(lambda i: radioconfig.set_owner(i, body.get("long_name"), body.get("short_name")))
         db.log_setting("owner", "name", None, body)
@@ -552,6 +721,7 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
 
     @app.post("/api/radio/fixed_position")
     async def api_fixed_position(body: dict = Body(...)):
+        require_network("meshtastic")
         require_manual()
         if body.get("remove"):
             await radio_call(radioconfig.remove_fixed_position)
@@ -568,6 +738,7 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
 
     @app.post("/api/radio/reboot")
     async def api_reboot():
+        require_network("meshtastic")
         require_manual()
         await radio_call(lambda i: radioconfig.reboot(i, 5))
         return {"ok": True}

@@ -17,7 +17,9 @@ from typing import Any
 from .responders.base import MAX_TEXT_BYTES, truncate_bytes
 
 SNR_FLOOR = {"SHORT_TURBO": -7.5, "SHORT_FAST": -7.5, "SHORT_SLOW": -10, "MEDIUM_FAST": -12.5, "MEDIUM_SLOW": -15,
-             "LONG_FAST": -17.5, "LONG_MODERATE": -17.5, "LONG_TURBO": -17.5, "LONG_SLOW": -20, "VERY_LONG_SLOW": -20}
+             "LONG_FAST": -17.5, "LONG_MODERATE": -17.5, "LONG_TURBO": -17.5, "LONG_SLOW": -20, "VERY_LONG_SLOW": -20,
+             # MeshCore reports radio settings, not preset names: the floor follows the spreading factor
+             "SF5": -2.5, "SF6": -5, "SF7": -7.5, "SF8": -10, "SF9": -12.5, "SF10": -15, "SF11": -17.5, "SF12": -20}
 WORDS = ["no answer", "very weak", "weak", "fair", "good", "excellent"]
 HELP = "Cmds (my nodes only): status | links | <node>? e.g. r2? | help"
 
@@ -82,6 +84,10 @@ def age(seconds: float | None) -> str:
 class NetworkStatus:
     def __init__(self, db, radio, probes, settings, clock=time.time) -> None:
         self.db, self.radio, self.probes, self.settings, self.clock = db, radio, probes, settings, clock
+
+    @property
+    def max_bytes(self) -> int:
+        return getattr(self.radio, "max_text_bytes", MAX_TEXT_BYTES)
 
     # ---- who may see it ----------------------------------------------------
     def is_mine(self, node_id: str | None) -> bool:
@@ -237,7 +243,7 @@ class NetworkStatus:
             sg = n["signal"]
             lvl = "?" if not sg else ("X" if not sg["level"] else f"{sg['level']}/5")
             items.append(f"{n['short']} {lvl} {age(n['heard_s'])}")
-        return truncate_bytes(f"{head}. " + " | ".join(items) + " (sig, heard)", MAX_TEXT_BYTES)
+        return truncate_bytes(f"{head}. " + " | ".join(items) + " (sig, heard)", self.max_bytes)
 
     def cmd_links(self) -> str:
         s = self.snapshot()
@@ -246,7 +252,7 @@ class NetworkStatus:
         return truncate_bytes(" | ".join(
             f"{l['a']}-{l['b']} " + (f"DOWN {age(l['down_s'])}" if l["down_s"] is not None
                                      else f"{l['level']}/5" if l["level"] is not None else "?")
-            + f" {self._db(l['ab'])}/{self._db(l['ba'])}dB" for l in s["links"]), MAX_TEXT_BYTES)
+            + f" {self._db(l['ab'])}/{self._db(l['ba'])}dB" for l in s["links"]), self.max_bytes)
 
     def cmd_node(self, node_id: str) -> str:
         s = self.snapshot()
@@ -269,7 +275,7 @@ class NetworkStatus:
             bits.append("pwr" if n["battery"] > 100 else f"batt {n['battery']}%")
         if n["total_24h"]:
             bits.append(f"{n['ok_24h']}/{n['total_24h']} ok 24h")
-        return truncate_bytes(". ".join(bits), MAX_TEXT_BYTES)
+        return truncate_bytes(". ".join(bits), self.max_bytes)
 
     # ---- command parsing ------------------------------------------------------------
     def find_node(self, q: str) -> str | None:
@@ -302,7 +308,7 @@ class NetworkStatus:
                 return self.cmd_node(nid)
             mine = [r["short_name"] or r["long_name"] for r in
                     self.db.query("SELECT short_name, long_name FROM nodes WHERE is_mine=1 AND is_self=0")]
-            return truncate_bytes(f"Unknown node '{m.group(1)}'. Mine: {', '.join(x for x in mine if x)}", MAX_TEXT_BYTES)
+            return truncate_bytes(f"Unknown node '{m.group(1)}'. Mine: {', '.join(x for x in mine if x)}", self.max_bytes)
         if low.endswith("?"):
             nid = self.find_node(low[:-1])
             if nid:  # only when the whole message is a node name - "how are you?" stays normal chat

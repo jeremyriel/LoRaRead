@@ -21,7 +21,8 @@ No radio is needed. The tests use a fake radio, clock and Ollama server, and `--
 loraread/
   __main__.py     command line, single instance, logging
   core.py         wires everything together
-  radio.py        USB detect/connect/reconnect, send queue, ACK tracking, watchdog (sleep / stalled link)
+  backends/       base.py (connect, watchdog, send queue), detect.py (which firmware), meshcore/ (MeshCore radio)
+  radio.py        Meshtastic radio: connection, ACK tracking
   processor.py    packets -> database rows + live events
   dispatcher.py   whether and how to answer a DM (mode, reply filter, cooldown, MQTT) -> responder -> send queue
   responders/     canned.py, ollama.py (LLM), topics.py (blocked topics), base.py (interface for new reply brains)
@@ -29,7 +30,8 @@ loraread/
   netstatus.py    network status for ★ nodes (commands + LLM context)
   radioconfig.py  read/write radio configuration over USB (descriptor driven)
   llmlog.py       LLM console log
-  demo.py         simulated mesh + fake radio for --demo
+  demo.py         simulated Meshtastic mesh + fake radio for --demo
+  demo_meshcore.py  simulated MeshCore mesh (also used by the tests)
   db.py           SQLite schema and runtime settings
   web/            FastAPI app + no-build single-page UI (static/app.js, index.html, style.css; Leaflet + Cytoscape vendored)
 tools/            screenshots.py (README images from demo mode), make_logos.py, make_release.py

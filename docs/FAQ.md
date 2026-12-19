@@ -199,8 +199,11 @@ Yes: `[web] port` in `config.toml`, or `--port N`. The default is 39517.
 In `data/loraread.db` (SQLite) next to the app. Back up by copying `data/` while LoRaRead is stopped. Reset by stopping it and deleting
 `data/loraread.db*`.
 
+### Does it work with MeshCore?
+Yes, with the USB companion firmware. See [MESHCORE.md](MESHCORE.md).
+
 ### Can I run two radios?
-One LoRaRead instance talks to one radio. To run two, use two copies of the folder, each with its own `config.toml` (a different `[web] port`
+One LoRaRead instance talks to one radio at a time. To run two, use two copies of the folder, each with its own `config.toml` (a different `[web] port`
 and `[radio] port`).
 
 ### The page looks out of date after an update

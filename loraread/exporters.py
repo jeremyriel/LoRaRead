@@ -31,7 +31,8 @@ def _rows(db: Database, conv: str, my_id: str | None, since: float | None, until
         out.append({
             "time": _ts(r["rx_time"]),
             "direction": r["direction"],
-            "from": name(r["from_id"]) if r["from_id"] else "me",
+            "from": r.get("sender_name") or (name(r["from_id"]) if r["from_id"]
+                                             else "me" if r["direction"] == "out" else "?"),
             "from_id": r["from_id"] or "",
             "to": name(r["to_id"]),
             "to_id": r["to_id"] or "",
@@ -52,7 +53,7 @@ def conversation_title(db: Database, conv: str) -> str:
     if kind == "dm":
         return f"DM with {db.node_name(key)} ({key})"
     if kind == "ch":
-        return f"Channel {key}" + (" (primary / LongFast)" if key == "0" else "")
+        return f"Channel {key}" + (" (primary)" if key == "0" else "")
     return "All messages"
 
 

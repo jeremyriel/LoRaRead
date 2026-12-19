@@ -23,6 +23,7 @@ class ReplyContext:
     history: list[dict] = field(default_factory=list)
     # appended to the system prompt (e.g. live network status for DMs from my own nodes)
     system_extra: str = ""
+    max_bytes: int = MAX_TEXT_BYTES   # the connected radio's text limit
 
 
 class Responder(Protocol):

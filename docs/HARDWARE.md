@@ -84,6 +84,10 @@ LoRaRead works with any normal Meshtastic configuration. For a base station:
 All of these can be set from **Radio → Quick setup** over USB. LoRaRead blocks the two settings that could lock you out of a
 button-less board: `device.is_managed = true` and `device.serial_enabled = false`.
 
+## MeshCore
+
+The same Heltec V3 works with MeshCore's USB companion firmware. See [MESHCORE.md](MESHCORE.md).
+
 ## Other boards
 
 LoRaRead talks to the radio through the official Meshtastic Python library over USB serial, so it isn't tied to the Heltec. It should work with:

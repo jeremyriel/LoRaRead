@@ -21,6 +21,7 @@ DEFAULTS: dict = {
     },
     "radio": {
         "port": "",
+        "firmware": "auto",
         "send_interval_s": 3.0,
         "reconnect_max_s": 30,
         "nodedb_sync_s": 60,
@@ -29,7 +30,7 @@ DEFAULTS: dict = {
     },
     "power": {"prevent_sleep": True},
     "manual": {"idle_timeout_s": 600},
-    "storage": {"db_path": "data/loraread.db", "export_dir": "exports"},
+    "storage": {"db_path": "data/loraread.db", "meshcore_db_path": "data/meshcore.db", "export_dir": "exports"},
 }
 
 

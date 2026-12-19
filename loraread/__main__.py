@@ -80,7 +80,8 @@ def _fresh_demo_db(cfg: dict) -> None:
     """Demo data is relative to "now", so start from an empty demo database each time."""
     from .config import resolve
 
-    path = resolve(cfg["storage"]["db_path"])
+    key = "meshcore_db_path" if cfg["radio"].get("firmware") == "meshcore" else "db_path"
+    path = resolve(cfg["storage"][key])
     for suffix in ("", "-wal", "-shm"):
         try:
             path.with_name(path.name + suffix).unlink(missing_ok=True)
@@ -99,6 +100,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--demo", action="store_true",
                     help="explore the UI with a simulated mesh (data/demo.db, rebuilt each start; no radio; port 39518)")
+    ap.add_argument("--network", choices=("auto", "meshtastic", "meshcore"),
+                    help="what the board runs (overrides config.toml); with --demo, which mesh to simulate")
     ap.add_argument("--install-autostart", action="store_true", help="start LoRaRead automatically at login")
     ap.add_argument("--remove-autostart", action="store_true", help="stop starting LoRaRead at login")
     ap.add_argument("--install-shortcut", action="store_true",
@@ -124,9 +127,14 @@ def main(argv: list[str] | None = None) -> int:
         cfg["web"]["port"] = args.port
     if args.serial:
         cfg["radio"]["port"] = args.serial
+    if args.network:
+        cfg["radio"]["firmware"] = args.network
     if args.demo:
         cfg["demo"] = True
         cfg["storage"]["db_path"] = "data/demo.db"
+        cfg["storage"]["meshcore_db_path"] = "data/demo-meshcore.db"
+        if cfg["radio"].get("firmware") != "meshcore":
+            cfg["radio"]["firmware"] = "meshtastic"
         cfg["radio"]["port"] = "none"  # never touch a real radio in demo mode
         cfg["web"]["port"] = args.port or 39518   # next to, never on top of, a real instance
         cfg["web"]["bind_tailscale"] = cfg["web"]["bind_lan"] = False
@@ -154,7 +162,10 @@ def main(argv: list[str] | None = None) -> int:
         atexit.register(allow_sleep)
     app.start()
     if args.demo:
-        from .demo import seed
+        if app.network == "meshcore":
+            from .demo_meshcore import seed
+        else:
+            from .demo import seed
         seed(app)
     log.info("%s %s started (pid %d)", APP_NAME, __version__, os.getpid())
 

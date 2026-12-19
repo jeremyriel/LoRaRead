@@ -18,7 +18,7 @@ from typing import Any, Callable, Protocol
 
 from .db import Database, Settings
 from .modes import ModeManager
-from .responders.base import ReplyContext, truncate_bytes
+from .responders.base import MAX_TEXT_BYTES, ReplyContext, truncate_bytes
 from .responders.canned import CannedResponder
 from .responders.ollama import OllamaResponder
 
@@ -52,6 +52,9 @@ class ReplyDispatcher:
         if threaded:
             threading.Thread(target=self._worker, name="reply-worker", daemon=True).start()
             threading.Thread(target=self._deferred_loop, name="reply-deferred", daemon=True).start()
+
+    def _limit(self) -> int:
+        return getattr(self.sender, "max_text_bytes", MAX_TEXT_BYTES)
 
     # ------------------------------------------------------------------
     def _status(self, msg: dict, status: str) -> None:
@@ -169,13 +172,14 @@ class ReplyDispatcher:
             my_id=my_id,
             my_name=self.db.node_name(my_id) if my_id else None,
             history=[{"direction": h["direction"], "text": h["text"], "rx_time": h["rx_time"]} for h in hist],
+            max_bytes=self._limit(),
         )
 
     def _send_command_reply(self, msg: dict, ctx: ReplyContext, answer: str) -> None:
         """Exact app-generated answer to a status command (no LLM). Shown in the LLM console as a command."""
         cid = self.llm_log.start(kind="command", peer_id=ctx.peer_id, msg_id=msg.get("id"), prompt=ctx.text,
                                  host="", model="", request={})
-        answer = truncate_bytes(answer)
+        answer = truncate_bytes(answer, self._limit())
         self.llm_log.update(cid, status="ok", latency_s=0, done_time=time.time(), response=answer, reply=answer)
         if self.modes.effective in ("manual", "off"):
             self._status(msg, f"skipped:{self.modes.effective}")
@@ -222,7 +226,7 @@ class ReplyDispatcher:
             self._status(msg, f"skipped:{self.modes.effective}")
             self.llm_log.update(meta.get("call_id"), outcome=f"skipped:{self.modes.effective}")
             return
-        text = truncate_bytes(text)
+        text = truncate_bytes(text, self._limit())
         sent_id = self.sender.send_text(text, dest=ctx.peer_id, channel=ctx.channel,
                                         source=source, reply_to=msg.get("packet_id"))
         self._status(msg, "replied:llm_failed" if fallback else "replied")

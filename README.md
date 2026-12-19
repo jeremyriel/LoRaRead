@@ -5,7 +5,7 @@
 </div>
 
 <p align="center">
-  <b>Turn a USB Meshtastic radio into a logging, auto-replying, mesh-watching base station on your computer.</b>
+  <b>Turn a USB Meshtastic or MeshCore radio into a logging, auto-replying, mesh-watching base station on your computer.</b>
 </p>
 
 <p align="center">
@@ -20,6 +20,7 @@
   <a href="docs/HARDWARE.md">Hardware</a> ·
   <a href="docs/FLASHING.md">Flashing</a> ·
   <a href="docs/USER_GUIDE.md">User guide</a> ·
+  <a href="docs/MESHCORE.md">MeshCore</a> ·
   <a href="docs/LLM.md">Local LLM</a> ·
   <a href="docs/ALWAYS_ON.md">Always-on</a> ·
   <a href="docs/FAQ.md">FAQ</a>
@@ -27,7 +28,7 @@
 
 ---
 
-LoRaRead connects to a [Meshtastic](https://meshtastic.org) radio, such as a **Heltec WiFi LoRa 32 V3**, over USB and turns your computer into a base station.
+LoRaRead connects to a [Meshtastic](https://meshtastic.org) or [MeshCore](https://meshcore.io) radio, such as a **Heltec WiFi LoRa 32 V3**, over USB and turns your computer into a base station.
 It **logs everything** the radio hears and **answers DMs** with a canned phrase or a **local LLM**. It also **watches your own nodes** with scheduled link checks,
 and shows it all in a fast web dashboard you can open from any device on your Tailscale network.
 
@@ -35,6 +36,7 @@ and shows it all in a fast web dashboard you can open from any device on your Ta
 
 ## Features
 
+- **Meshtastic or MeshCore:** it detects what the board runs and keeps a separate history for each. See [docs/MESHCORE.md](docs/MESHCORE.md).
 - **Logs everything:** channel broadcasts and DMs, nodes, positions, telemetry, NeighborInfo and traceroutes, with SNR/RSSI/hops, in a local SQLite database.
 - **Answers DMs, only DMs, and only to the sender:**
   - **Auto-reply:** a random friendly phrase from 20 editable ones.
@@ -101,6 +103,7 @@ Connecting the board needs no wiring: antenna on, USB-C in. See [docs/HARDWARE.m
 | [Hardware](docs/HARDWARE.md) | The Heltec V3, what to buy, how to connect it, antenna and placement tips, other boards |
 | [Flashing](docs/FLASHING.md) | Meshtastic web flasher and command line, first-boot region setup, troubleshooting |
 | [User guide](docs/USER_GUIDE.md) | Every tab and control, modes, ★/◆ nodes, link checks, signal levels |
+| [MeshCore](docs/MESHCORE.md) | Flashing, contacts, repeaters, room servers, and how it differs from Meshtastic |
 | [Local LLM](docs/LLM.md) | Ollama setup, choosing a model, prompts, guard rails, reply filter, status commands |
 | [Always-on](docs/ALWAYS_ON.md) | Start at login, power settings, unattended reboots, systemd service |
 | [Remote access](docs/TAILSCALE.md) | Opening LoRaRead from your phone with Tailscale |
@@ -121,7 +124,7 @@ Created by **Jeremy Riel** · [www.jeremyriel.com](https://www.jeremyriel.com)
 
 Built with [Meshtastic](https://meshtastic.org), [FastAPI](https://fastapi.tiangolo.com), [Leaflet](https://leafletjs.com) and
 [OpenStreetMap](https://www.openstreetmap.org/copyright), [Cytoscape.js](https://js.cytoscape.org), and [Ollama](https://ollama.com).
-LoRaRead is an independent project, not affiliated with Meshtastic LLC or Heltec Automation.
+LoRaRead is an independent project, not affiliated with Meshtastic LLC, the MeshCore project or Heltec Automation.
 
 ## License
 

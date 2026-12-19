@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
-from .base import MAX_TEXT_BYTES, ReplyContext, truncate_bytes
+from .base import ReplyContext, truncate_bytes
 from .topics import TOPIC_RULE, blocked_topic, redirect
 
 log = logging.getLogger(__name__)
@@ -203,7 +203,7 @@ class OllamaResponder:
                 log.info("LLM reply touched a blocked topic (%r) - fixed by %s", hit, blocked["fixed_by"])
             self.last_error, self.last_ok, self.last_model = None, time.time(), model
             self.last_latency_s = round(time.monotonic() - t0, 2)
-            out = truncate_bytes(text, MAX_TEXT_BYTES)
+            out = truncate_bytes(text, ctx.max_bytes)
             if cid:
                 ns = lambda k: round(data[k] / 1e9, 3) if isinstance(data.get(k), (int, float)) else None  # noqa: E731
                 self.call_log.update(cid, status="ok", http_status=http_status, latency_s=self.last_latency_s,

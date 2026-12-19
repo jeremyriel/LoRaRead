@@ -1,5 +1,7 @@
 # Flashing Meshtastic onto the Heltec V3
 
+For **MeshCore**, see [MESHCORE.md](MESHCORE.md#flash-the-right-firmware).
+
 You only need to do this once for a new board, or later to update the firmware. LoRaRead also has a **Flash** tab with these same
 steps, live port detection, and a button that frees the USB port for the flasher.
 
