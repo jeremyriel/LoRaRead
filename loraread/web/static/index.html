@@ -23,8 +23,16 @@
     <svg class="brand-mark" viewBox="26 26 204 204" aria-hidden="true"><circle cx="128" cy="128" r="22" fill="currentColor"/><path d="M164.8,87.1 A55,55 0 0 1 164.8,168.9 M91.2,87.1 A55,55 0 0 0 91.2,168.9 M189.6,59.6 A92,92 0 0 1 189.6,196.4 M66.4,59.6 A92,92 0 0 0 66.4,196.4" stroke="currentColor" stroke-width="14" fill="none" stroke-linecap="round"/></svg>
     <span class="wordmark" aria-hidden="true"><b>LoRa</b><span>Read</span></span>
   </div>
+  <div class="netswitch hidden" id="netSwitch" role="radiogroup" aria-label="Network the tabs show">
+    <span class="lamp" id="lamp-meshtastic" role="img" aria-label="Meshtastic radio: unknown"></span>
+    <div class="rocker">
+      <button type="button" role="radio" data-sw="meshtastic" aria-checked="true" tabindex="0"><span class="long">Meshtastic</span><span class="short" aria-hidden="true">MT</span><span class="dot-new hidden" aria-label="new messages"></span></button>
+      <button type="button" role="radio" data-sw="meshcore" aria-checked="false" tabindex="-1"><span class="long">MeshCore</span><span class="short" aria-hidden="true">MC</span><span class="dot-new hidden" aria-label="new messages"></span></button>
+    </div>
+    <span class="lamp" id="lamp-meshcore" role="img" aria-label="MeshCore radio: unknown"></span>
+  </div>
+  <div id="netTag" class="net-tag" title="The network LoRaRead runs">Meshtastic</div>
   <div id="radioPill" class="pill" title="Radio connection">radio: …</div>
-  <div id="netTag" class="net-tag" title="What the connected board runs">Meshtastic</div>
   <div class="spacer"></div>
   <div class="modebox">
     <div class="seg" id="autoModeSeg" title="What happens to incoming DMs while nobody is in manual control">
@@ -61,7 +69,12 @@
       <span id="uiRefreshText">Page looks out of date? Press <kbd>Ctrl</kbd>+<kbd>F5</kbd> to reload it fresh.</span>
       <button class="btn small" id="uiRefreshBtn" title="Reload this page (same as Ctrl+F5 here)">Reload</button>
     </div>
-    <div class="grid cards" id="statCards"></div>
+    <div class="netcols" id="netCols"></div>
+    <div class="panel">
+      <h3>Recent messages <span class="muted small" id="mergedHint">from every network, newest first. Click one to open its conversation.</span></h3>
+      <div id="mergedFeed" class="feed merged"></div>
+    </div>
+    <h2 class="net-section">Details: <span class="net-name"></span> <span class="muted small">(flip the switch at the top for the other network)</span></h2>
     <div class="grid two">
       <div class="panel">
         <h3>This radio</h3>
@@ -95,7 +108,7 @@
       </div>
     </div>
     <div class="panel">
-      <h3>Live traffic</h3>
+      <h3>Live traffic <span class="muted small net-name"></span></h3>
       <div id="liveFeed" class="feed"></div>
     </div>
   </section>
@@ -140,6 +153,40 @@
       <span class="muted small" id="nodeCount"></span>
       <span class="muted small" data-net="meshcore" id="contactSlots"></span>
     </div>
+    <details class="panel discover" data-net="meshcore" id="discover">
+      <summary><b>Discover nodes</b> <span class="muted small" id="dSummary">find repeaters around you, then further out through them</span></summary>
+      <p class="muted small">
+        <b>Nearby:</b> a "who's there?" call that repeaters and sensors in direct range answer (chat nodes and rooms only show up when they advertise).
+        <b>Further out:</b> LoRaRead logs in to each repeater it can reach (saved password, or the guest login) and reads the repeaters it hears, then asks those in turn.
+        Repeaters you hold the admin password for look for their own neighbours first, so a well-placed repeater (an attic one with a good antenna) does most of the finding.
+        Advertising this radio across the whole mesh lets distant friends add you too.
+      </p>
+      <div class="form row3">
+        <label>How far
+          <select id="dDepth">
+            <option value="1">Nearby only</option>
+            <option value="2" selected>+ their neighbours (1 repeater out)</option>
+            <option value="3">2 repeaters out</option>
+            <option value="4">3 repeaters out (as far as allowed)</option>
+          </select>
+        </label>
+        <label>Announce this radio
+          <select id="dAdvert">
+            <option value="none">No</option>
+            <option value="zero">To neighbours only</option>
+            <option value="flood">Across the whole mesh</option>
+          </select>
+        </label>
+      </div>
+      <label class="chk"><input type="checkbox" id="dRemote" checked> Let repeaters I administer look for their neighbours first</label>
+      <label class="chk"><input type="checkbox" id="dAdd"> Add repeaters it finds as contacts, so the scan can go through them (uses contact slots; 5 are always left free)</label>
+      <div class="dbar">
+        <button class="btn primary" id="dGo" type="button">Discover</button>
+        <button class="btn hidden" id="dStop" type="button">Stop</button>
+        <span class="small" id="dStep" role="status" aria-live="polite"></span>
+      </div>
+      <div id="dResults"></div>
+    </details>
     <p class="muted small" data-net="meshcore">MeshCore radios can only read and answer DMs from their contacts. Open a node and press <b>Add to radio</b> to let it message you. A DM from anyone else cannot be decrypted.</p>
     <div class="panel table-wrap">
       <table class="nodes" id="nodesTable">
@@ -402,12 +449,14 @@
         <h4>Serial ports on this computer</h4>
         <div id="fPorts" class="small muted">Looking…</div>
         <div class="form row3" style="margin-top:10px">
-          <button class="btn small" id="fRelease" type="button" title="Closes LoRaRead's connection to the radio so the flasher can use the port">Release radio port</button>
-          <button class="btn small" id="fReconnect" type="button">Reconnect radio</button>
+          <button class="btn small" id="fRelease" type="button" title="Closes LoRaRead's connections to every radio, and stops it asking ports what they run, so the flasher can use the port">Release radio ports</button>
+          <button class="btn small" id="fReconnect" type="button">Reconnect radios</button>
           <button class="btn small" id="fPortsReload" type="button">Rescan ports</button>
         </div>
-        <p class="muted small" style="margin:6px 0 0">Only one program can use the USB port at a time. Release it before flashing, then press
-          <b>Reconnect radio</b> when the flasher is done. (These two buttons only work on the computer the radio is plugged into.)</p>
+        <p class="muted small" style="margin:6px 0 0">Only one program can use a USB port at a time. Release the ports before flashing (both radios
+          pause, and LoRaRead stops asking new boards what they run, which would reset a board in boot mode), then press
+          <b>Reconnect radios</b> when the flasher is done. LoRaRead finds out again which board runs which firmware.
+          (These two buttons only work on the computer the radios are plugged into.)</p>
       </div>
       <div class="panel">
         <h3>What you need</h3>
@@ -429,13 +478,13 @@
       <ol class="steps">
         <li><b>Plug in the board</b> with the antenna attached. A new port such as <code>COM4</code> (Windows), <code>/dev/cu.usbserial-0001</code>
           (macOS) or <code>/dev/ttyUSB0</code> (Linux) should appear above, marked ✅. If nothing appears, try another cable or install the driver.</li>
-        <li><b>Release the port:</b> press <b>Release radio port</b> above. Also close the Meshtastic app, serial monitors, or the Meshtastic CLI.</li>
+        <li><b>Release the port:</b> press <b>Release radio ports</b> above. Also close the Meshtastic app, serial monitors, or the Meshtastic CLI.</li>
         <li><b>Open the flasher:</b> <a class="btn small primary" href="https://flasher.meshtastic.org" target="_blank" rel="noopener">Open flasher.meshtastic.org</a></li>
         <li><b>Pick the device</b> <i>Heltec V3</i>, choose the newest <b>stable</b> firmware, and press <b>Flash</b>. Choose the CP210x port when the browser asks.
           For a brand-new board, or if things act strange, tick <b>Full erase and install</b>. For an update, leave it unticked to keep your settings.</li>
         <li><b>If it won't connect:</b> put the board in bootloader mode. Hold the <b>PRG</b> button, tap <b>RST</b>, then let go of <b>PRG</b>, and try again.</li>
         <li><b>Wait for it to finish</b> (about 1–2 minutes). The OLED then shows the Meshtastic boot screen.</li>
-        <li><b>Reconnect:</b> press <b>Reconnect radio</b> above. The top bar should turn green with your node's name.</li>
+        <li><b>Reconnect:</b> press <b>Reconnect radios</b> above. The Meshtastic lamp at the top turns green and the top bar shows your node's name.</li>
         <li><b>Set your region</b> (required, or the radio stays silent): go to <button class="btn small" type="button" data-goto="radio">Radio → Quick setup</button>,
           choose the region where you are (e.g. <code>US</code>, <code>EU_868</code>), set a long and short name, then press <b>Write to radio</b>.
           LoRaRead switches to manual mode, writes everything at once, and reconnects after the radio reboots.</li>
@@ -453,12 +502,13 @@
       <h3>Flash MeshCore (USB companion), step by step</h3>
       <ol class="steps">
         <li><b>Plug in the board</b> with the antenna attached, and check its port appears above.</li>
-        <li><b>Release the port:</b> press <b>Release radio port</b> above.</li>
+        <li><b>Release the port:</b> press <b>Release radio ports</b> above.</li>
         <li><b>Open the flasher:</b> <a class="btn small" href="https://flasher.meshcore.io" target="_blank" rel="noopener">Open flasher.meshcore.io</a></li>
         <li><b>Pick</b> <i>Heltec V3</i>, role <b>Companion Radio – USB</b>. Not the Bluetooth build, and not Repeater or Room Server: LoRaRead talks to the USB companion only.
           For a board that had other firmware, erase it first.</li>
         <li><b>If it won't connect:</b> hold <b>PRG</b>, tap <b>RST</b>, let go of <b>PRG</b>, and try again.</li>
-        <li><b>Reconnect:</b> press <b>Reconnect radio</b>. LoRaRead detects MeshCore and switches to its own MeshCore history.</li>
+        <li><b>Reconnect:</b> press <b>Reconnect radios</b>. LoRaRead detects MeshCore, the MeshCore lamp at the top turns green, and the
+          board keeps its own MeshCore history. Your Meshtastic radio carries on next to it.</li>
         <li><b>Set your frequency</b> (required): go to <button class="btn small" type="button" data-goto="radio">Radio</button>, pick the preset your local mesh uses, check it is legal where you are, and save.</li>
         <li><b>Advertise</b> from the Radio tab so others can find you, then add the nodes you want to talk to on the <button class="btn small" type="button" data-goto="nodes">Nodes</button> tab.</li>
       </ol>
@@ -467,11 +517,13 @@
     <div class="panel" id="repeaterSetup">
       <h3>Set up a new MeshCore repeater</h3>
       <p class="small muted">For a board you have just flashed with MeshCore <b>Repeater</b> firmware and plugged into this computer by USB,
-        before you put it up. LoRaRead only writes what you confirm. Once it is mounted, LoRaRead can monitor it but not change it.</p>
+        before you put it up. LoRaRead only writes what you confirm. Once it is up, manage it over the air from its node card
+        (MeshCore → Nodes → the repeater → Remote admin).</p>
       <ol class="steps small">
         <li>Attach the repeater's antenna.</li>
-        <li>Press <button class="btn small" id="rpRelease" type="button">Release radio port</button>. Your base station stops logging until you finish.</li>
-        <li>Plug in the repeater, pick its port, and read it.</li>
+        <li>Plug in the repeater. LoRaRead sees it runs repeater firmware and leaves it alone, so your radios keep logging.
+          Its port is marked <b>repeater</b> in the list.</li>
+        <li>Pick its port, and read it.</li>
       </ol>
       <div class="form row3">
         <label>Repeater port <select id="rpPort"></select></label>

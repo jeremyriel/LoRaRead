@@ -7,6 +7,18 @@ from loraread.modes import ModeManager
 MY_ID = "!aaaa0001"
 
 
+@pytest.fixture(autouse=True)
+def _never_touch_real_data(tmp_path_factory, monkeypatch):
+    """Tests copy config.DEFAULTS; point its database paths away from data/, so a test that forgets one
+    (a network added later, say) writes to a temporary folder, never into the station's real history."""
+    from loraread.config import DEFAULTS
+
+    safe = tmp_path_factory.mktemp("defaults")
+    monkeypatch.setitem(DEFAULTS, "storage", {**DEFAULTS["storage"], "db_path": str(safe / "loraread.db"),
+                                              "meshcore_db_path": str(safe / "meshcore.db"),
+                                              "export_dir": str(safe / "exports")})
+
+
 class FakeSender:
     def __init__(self):
         self.sent = []

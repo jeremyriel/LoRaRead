@@ -13,6 +13,7 @@ import random
 import threading
 import time
 from types import SimpleNamespace
+from typing import Any
 
 from meshcore import EventType
 
@@ -49,6 +50,16 @@ NODES = [
 ]
 KEYS = {p: _key(p) for p, *_ in NODES}
 BY_PREFIX = {n[0]: n for n in NODES}
+# heard only by a scan, never by advert: a repeater on the next block (answers a discover request) and two further
+# out that only show up in other repeaters' neighbour lists
+HIDDEN = {
+    "8ede3100701d": ("Halsted Rptr", 2),
+    "9fde3100701e": ("Bronzeville Rptr", 2),
+    "a0de3100701f": ("Hyde Park Rptr", 2),
+}
+KEYS.update({p: _key(p) for p in HIDDEN})
+NEIGHBOURS = {"a1": ["c3", "28", "d4", "8e"], "b2": ["4a", "e5", "17"], "c3": ["a1"], "4a": ["b2", "9f"],
+              "8e": ["a1", "9f"], "9f": ["4a", "8e", "a0"], "a0": ["9f"]}
 # repeater hash -> SNR of the hop into it from the base side, and back
 HOP_SNR = {"a1": (7.5, 6.0), "b2": (3.0, 4.5), "c3": (-6.5, -10.25), "4a": (-3.0, -4.0)}
 
@@ -59,6 +70,9 @@ def contact_record(prefix: str) -> dict:
             "out_path": "".join(path), "adv_name": name, "adv_name_raw": name.encode().hex().ljust(64, "0"),
             "last_advert": int(time.time()) - random.randint(60, 3000), "adv_lat": HOME[0] + dla,
             "adv_lon": HOME[1] + dlo, "lastmod": int(time.time())}
+
+
+DEMO_ADMIN_PASSWORD = "attic"       # every simulated repeater's admin password (shown in the demo's help text)
 
 
 def _event(kind, payload):
@@ -158,7 +172,28 @@ class FakeCommands:
     # ---- requests to other nodes
     async def send_login_sync(self, contact, password, min_timeout=0):
         await asyncio.sleep(self.mc.delay)
-        return {"permissions": 0} if self.mc.reachable(contact) else None
+        if not self.mc.reachable(contact):
+            return None
+        console = self.mc.console(contact)
+        if password not in (console.state["password"], console.state["guest.password"]):
+            return None                          # a wrong password gets no answer, as on the air
+        admin = password == console.state["password"]
+        return _event(EventType.LOGIN_SUCCESS, {"permissions": int(admin), "is_admin": admin,
+                                                "pubkey_prefix": contact["public_key"][:12]})
+
+    async def send_cmd(self, contact, text):
+        """A console command to a repeater: answered with a CLI message, like the real one."""
+        if self.mc.reachable(contact):
+            console = self.mc.console(contact)
+            console.reset_input_buffer()
+            console.write(text.encode() + b"\r")
+            raw = console.out.decode()
+            reply = raw.split("  -> ", 1)[1].strip() if "  -> " in raw else ""
+            if reply:
+                self.mc.later(self.mc.delay, EventType.CONTACT_MSG_RECV, {
+                    "pubkey_prefix": contact["public_key"][:12], "txt_type": 1, "text": reply,
+                    "sender_timestamp": int(time.time()), "path_len": contact.get("out_path_len", 0)})
+        return _event(EventType.MSG_SENT, {"expected_ack": bytes(4), "suggested_timeout": 4000})
 
     async def req_status_sync(self, contact, min_timeout=0):
         await asyncio.sleep(self.mc.delay)
@@ -168,12 +203,27 @@ class FakeCommands:
         return {"bat": 4050, "uptime": 345600, "noise_floor": -112, "tx_queue_len": 0, "nb_recv": 18234,
                 "nb_sent": 6120, "airtime": 2210, "last_snr": 6.0, "last_rssi": -88}
 
-    async def fetch_all_neighbours(self, contact, pubkey_prefix_length=4, min_timeout=0):
+    async def fetch_all_neighbours(self, contact, order_by=0, pubkey_prefix_length=4, min_timeout=0):
+        if not self.mc.reachable(contact):
+            return None
         me = contact["public_key"][:2]
-        others = {"a1": ["c3", "28", "d4"], "b2": ["4a", "e5", "17"], "c3": ["a1"], "4a": ["b2"]}.get(me, [])
+        others = NEIGHBOURS.get(me, [])
         items = [{"pubkey": next(k for p, k in KEYS.items() if p.startswith(o))[: 2 * pubkey_prefix_length],
                   "snr": HOP_SNR.get(o, (2.0, 2.0))[0], "secs_ago": random.randint(30, 900)} for o in others]
         return {"neighbours_count": len(items), "neighbours": items}
+
+    async def send_node_discover_req(self, filter, prefix_only=True, tag=None, since=None):
+        """Zero-hop: the repeaters and sensors in direct range answer, a moment apart."""
+        self.mc.sent.append(("discover", filter, tag))
+        direct = [(p, kind) for p, _n, kind, _a, _o, path, *_ in NODES if not path] + [("8ede3100701d", 2)]
+        for i, (p, kind) in enumerate(direct):
+            if filter & (1 << kind) and KEYS[p] not in self.mc.down:
+                key = KEYS[p] if not prefix_only else KEYS[p][:16]
+                self.mc.later(self.mc.delay * (0.5 + i * 0.4), EventType.DISCOVER_RESPONSE, {
+                    "SNR": HOP_SNR.get(p[:2], (5.25, 4.0))[1], "RSSI": -92 + 3 * i, "path_len": 0, "node_type": kind,
+                    "SNR_in": HOP_SNR.get(p[:2], (5.25, 4.0))[0], "tag": tag.to_bytes(4, "little").hex(),
+                    "pubkey": key})
+        return _event(EventType.OK, {"tag": tag})
 
     async def req_telemetry_sync(self, contact, min_timeout=0):
         await asyncio.sleep(self.mc.delay)
@@ -223,6 +273,19 @@ class FakeMeshCore:
         self.subscribers: list[tuple] = []
         self.waiters: list[tuple] = []
         self.on_direct = lambda contact: None
+        self.consoles: dict[str, Any] = {}       # repeater key -> its pretend console
+
+    def console(self, contact: dict):
+        from .backends.meshcore.repeater import FakeRepeaterSerial
+
+        key = contact["public_key"]
+        if key not in self.consoles:
+            con = FakeRepeaterSerial()
+            con.state.update(name=contact.get("adv_name") or "Repeater", password=DEMO_ADMIN_PASSWORD,
+                             lat=f"{contact.get('adv_lat') or 0:.6f}", lon=f"{contact.get('adv_lon') or 0:.6f}",
+                             radio="910.525,62.500,7,5")
+            self.consoles[key] = con
+        return self.consoles[key]
 
     # ---- the mesh
     def reachable(self, contact: dict) -> bool:
@@ -240,7 +303,9 @@ class FakeMeshCore:
 
     # ---- the library's event interface
     def subscribe(self, kind, callback, attribute_filters=None):
-        self.subscribers.append((kind, callback))
+        entry = (kind, callback, attribute_filters or {})
+        self.subscribers.append(entry)
+        return SimpleNamespace(unsubscribe=lambda: entry in self.subscribers and self.subscribers.remove(entry))
 
     async def emit(self, kind, payload: dict) -> None:
         for waiting in list(self.waiters):
@@ -248,8 +313,8 @@ class FakeMeshCore:
             if k == kind and all(payload.get(a) == v for a, v in (filters or {}).items()) and not fut.done():
                 fut.set_result(_event(kind, payload))
                 self.waiters.remove(waiting)
-        for k, callback in list(self.subscribers):
-            if k == kind:
+        for k, callback, filters in list(self.subscribers):
+            if k == kind and all(payload.get(a) == v for a, v in filters.items()):
                 await callback(_event(kind, payload))
 
     def later(self, delay: float, kind, payload: dict) -> None:
@@ -357,7 +422,9 @@ def seed(core) -> None:
             db.set_node_flags(nid, is_mine=True, priority=2 if kind == 2 else 1)
         elif group == "friend":
             db.set_node_flags(nid, is_friend=True)
-        if kind in (2, 3):
+        if kind == 2 and group == "mine":
+            db.set_secret(nid, DEMO_ADMIN_PASSWORD)   # my repeaters: admin login, so remote admin works
+        elif kind in (2, 3):
             db.set_secret(nid, "")          # guest login without a password
         for k in range(24):
             db.add_telemetry(nid, "deviceMetrics", {"voltage": round(3.85 + 0.25 * rnd.random(), 2)},

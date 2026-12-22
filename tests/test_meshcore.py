@@ -1,4 +1,4 @@
-"""MeshCore backend, firmware detection and the network swap, against the simulated radio (no hardware)."""
+"""MeshCore backend and firmware detection, against the simulated radio (no hardware)."""
 import copy
 import json
 import time
@@ -242,27 +242,6 @@ def test_meshcore_reply_matcher_ignores_other_frames():
     assert not is_meshcore_reply(b">\x01\x00\x00")
     assert not is_meshcore_reply(b">\x04\x00\r\x0bxx")     # too short to be device info
     assert not is_meshcore_reply(b"-> ver")
-
-
-def test_switching_network_keeps_separate_histories(tmp_path, monkeypatch):
-    monkeypatch.setattr(DemoMeshCoreRadio, "chatter", False)
-    cfg = make_cfg(tmp_path)
-    cfg["radio"]["firmware"] = "meshtastic"
-    core = LoRaRead(cfg)
-    seen = []
-    core.bus.subscribe(lambda e: e["type"] == "network" and seen.append(e["data"]["network"]))
-    core.start()
-    try:
-        first_db = core.db
-        core.db.upsert_node("!aaaa0001", long_name="meshtastic only")
-        core.switch("meshcore")
-        assert core.network == "meshcore" and core.db is not first_db and seen == ["meshcore"]
-        assert core.db.get_node("!aaaa0001") is None and core.radio.state == "connected"
-        core.switch("meshtastic")
-        assert core.db.get_node("!aaaa0001")["long_name"] == "meshtastic only"
-        assert (tmp_path / "last_network").read_text() == "meshtastic"
-    finally:
-        core.stop()
 
 
 def test_meshcore_api(mesh, tmp_path):

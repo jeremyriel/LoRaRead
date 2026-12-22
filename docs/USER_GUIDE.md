@@ -14,7 +14,11 @@ With a MeshCore radio some tabs differ. See [MESHCORE.md](MESHCORE.md).
 
 ## The top bar and modes
 
-- **Radio pill** (left): green `● NAME on COM4` when connected. Other states: *connecting*, *no radio*, *port released* (for flashing),
+- **Flip switch** (shown when two networks run): a see-saw rocker, **MESHTASTIC | MESHCORE**. The pressed-down side is the network every
+  tab shows; press the other side, or Tab to it and use the arrow keys, to flip. The lamp beside each side is that radio's link (green
+  connected, amber connecting or released, red error, grey no board), and an amber dot means new messages on the other network.
+  The mode switch, manual control and the radio pill below all follow the chosen network. See [MESHCORE.md](MESHCORE.md#two-radios-at-once).
+- **Radio pill**: green `● NAME on COM4` when connected. Other states: *connecting*, *no radio*, *port released* (for flashing),
   *REGION NOT SET* (red). Hover for the error text.
 - **Mode switch:** what happens to incoming DMs while nobody is in manual control:
 
@@ -38,8 +42,11 @@ With a MeshCore radio some tabs differ. See [MESHCORE.md](MESHCORE.md).
 
 The overview of your station.
 
-1. **Counters:** nodes heard in 24 h, total nodes, messages, DMs received, replies sent, and packets in 24 h.
-2. **This radio:** connection state, node name and ID, hardware, firmware, port, region, modem preset, hop limit, role, home position,
+1. **A column per network:** its radio, reply mode, counts for the last 24 h (nodes, messages, DMs, replies), your ★ nodes with their
+   latest link check, and the last coverage gap. The column of the network the switch shows is highlighted; **Show in tabs** flips to the other.
+2. **Recent messages:** one feed across both networks, newest first, each marked **MT** or **MC**. Click one to open its conversation.
+3. **Details** for the network the switch shows:
+   **This radio:** connection state, node name and ID, hardware, firmware, port, region, modem preset, hop limit, role, home position,
    transmit queue and time since the last packet.
 3. **Coverage gaps:** times LoRaRead couldn't hear the radio (computer asleep, cable unplugged, stalled link). DMs during a gap are missing.
 4. **My nodes:** your ★ nodes with battery, distance, hop count, last heard, a 0–5 signal meter and the latest link check
@@ -89,8 +96,11 @@ Every node your radio has heard.
 1. **Filters:** *All*, *Mine* ★, *Friends* ◆, *Others*, *Heard < 2h*, plus a name/ID search.
 2. **Columns:** hops, link signal (0–5 meter with dB/dBm and the weakest hop), SNR, RSSI, distance from home, battery, voltage, channel
    utilisation, airtime, temperature, hardware, last heard. Click a header to sort.
-3. **★ / ◆:** click the grey star to mark a node as **yours**, or the diamond to mark it as a **friend's**. A node can't be both.
-4. **Click a row** to open the node card:
+3. **Discover nodes** (MeshCore): find the repeaters around you, then repeaters further out through their neighbour lists, and
+   optionally announce your radio across the mesh. Pick *How far*, press **Discover**, and watch the results fill in. Click a row to
+   open that node. Details in [MESHCORE.md](MESHCORE.md#discover-nodes).
+4. **★ / ◆:** click the grey star to mark a node as **yours**, or the diamond to mark it as a **friend's**. A node can't be both.
+5. **Click a row** to open the node card:
 
 ![Node card](screenshots/node-card.png)
 
@@ -186,7 +196,8 @@ LoRaRead never changes the region by itself.
 ![Flash guide](screenshots/flash.png)
 
 A guided walkthrough for flashing Meshtastic with the official web flasher. It shows your radio's state and the detected serial ports,
-and has buttons to **Release radio port** (so the flasher can use it) and **Reconnect radio** afterwards. Full details: [FLASHING.md](FLASHING.md).
+and has buttons to **Release radio ports** (both radios let go, and LoRaRead stops asking ports what they run, so the flasher can use them)
+and **Reconnect radios** afterwards. It also sets up a new MeshCore repeater over USB. Full details: [FLASHING.md](FLASHING.md).
 
 ---
 

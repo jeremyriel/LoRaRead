@@ -46,6 +46,9 @@ def _setup_logging(debug: bool, name: str = "loraread.log") -> None:
         root.addHandler(sh)
     for noisy in ("meshtastic", "uvicorn.access"):
         logging.getLogger(noisy).setLevel(logging.DEBUG if debug else logging.WARNING)
+    # never DEBUG, even with --debug: at that level the MeshCore library logs message text, and a repeater's
+    # answer to a remote "password" command echoes the new password
+    logging.getLogger("meshcore").setLevel(logging.INFO)
 
 
 def _running_instance(port: int) -> bool:
@@ -80,13 +83,13 @@ def _fresh_demo_db(cfg: dict) -> None:
     """Demo data is relative to "now", so start from an empty demo database each time."""
     from .config import resolve
 
-    key = "meshcore_db_path" if cfg["radio"].get("firmware") == "meshcore" else "db_path"
-    path = resolve(cfg["storage"][key])
-    for suffix in ("", "-wal", "-shm"):
-        try:
-            path.with_name(path.name + suffix).unlink(missing_ok=True)
-        except OSError:
-            pass  # another demo instance has it open: keep using it
+    for key in ("db_path", "meshcore_db_path"):
+        path = resolve(cfg["storage"][key])
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                path.with_name(path.name + suffix).unlink(missing_ok=True)
+            except OSError:
+                pass  # another demo instance has it open: keep using it
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -100,8 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--demo", action="store_true",
                     help="explore the UI with a simulated mesh (data/demo.db, rebuilt each start; no radio; port 39518)")
-    ap.add_argument("--network", choices=("auto", "meshtastic", "meshcore"),
-                    help="what the board runs (overrides config.toml); with --demo, which mesh to simulate")
+    ap.add_argument("--network", choices=("both", "meshtastic", "meshcore"),
+                    help="which radios to run (default both; overrides config.toml); with --demo, which mesh to simulate")
     ap.add_argument("--install-autostart", action="store_true", help="start LoRaRead automatically at login")
     ap.add_argument("--remove-autostart", action="store_true", help="stop starting LoRaRead at login")
     ap.add_argument("--install-shortcut", action="store_true",
@@ -128,14 +131,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.serial:
         cfg["radio"]["port"] = args.serial
     if args.network:
-        cfg["radio"]["firmware"] = args.network
+        cfg["radio"]["networks"] = ["meshtastic", "meshcore"] if args.network == "both" else [args.network]
     if args.demo:
         cfg["demo"] = True
         cfg["storage"]["db_path"] = "data/demo.db"
         cfg["storage"]["meshcore_db_path"] = "data/demo-meshcore.db"
-        if cfg["radio"].get("firmware") != "meshcore":
-            cfg["radio"]["firmware"] = "meshtastic"
+        if not args.network:
+            cfg["radio"]["networks"] = ["meshtastic", "meshcore"]
         cfg["radio"]["port"] = "none"  # never touch a real radio in demo mode
+        cfg["radio"]["meshtastic_port"] = cfg["radio"]["meshcore_port"] = ""
         cfg["web"]["port"] = args.port or 39518   # next to, never on top of, a real instance
         cfg["web"]["bind_tailscale"] = cfg["web"]["bind_lan"] = False
         cfg["web"]["extra_hosts"] = []
@@ -162,11 +166,10 @@ def main(argv: list[str] | None = None) -> int:
         atexit.register(allow_sleep)
     app.start()
     if args.demo:
-        if app.network == "meshcore":
-            from .demo_meshcore import seed
-        else:
-            from .demo import seed
-        seed(app)
+        from . import demo, demo_meshcore
+
+        for net, stack in app.stacks.items():
+            (demo_meshcore if net == "meshcore" else demo).seed(stack)
     log.info("%s %s started (pid %d)", APP_NAME, __version__, os.getpid())
 
     if args.headless:

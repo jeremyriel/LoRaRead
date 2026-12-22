@@ -922,6 +922,7 @@ def test_demo_mode_seeds_a_simulated_mesh(tmp_path):
     cfg = copy.deepcopy(DEFAULTS)
     cfg.update(demo=True)
     cfg["storage"]["db_path"] = str(tmp_path / "demo.db")
+    cfg["storage"]["meshcore_db_path"] = str(tmp_path / "demo-meshcore.db")
     cfg["storage"]["export_dir"] = str(tmp_path / "exports")
     core = LoRaRead(cfg)
     core.start()

@@ -41,6 +41,16 @@ def check(event: Any, what: str) -> Any:
     return event.payload
 
 
+BOOT_WAIT_S = 20     # how long a board that just reset (by our opening its port) gets to answer
+
+
+async def _quiet_disconnect(mc: Any) -> None:
+    try:
+        await mc.disconnect()
+    except Exception:
+        log.debug("disconnect after a failed connect", exc_info=True)
+
+
 class _Client:
     """The library client, with the close() the shared backend expects."""
 
@@ -58,7 +68,7 @@ class MeshCoreRadio(RadioBackend):
     network = "meshcore"
     max_text_bytes = MAX_TEXT
     capabilities = {"traceroute": True, "request_position": False, "contacts": True, "repeaters": True,
-                    "rooms": True}
+                    "rooms": True, "discover": True}
     no_device_message = ("No MeshCore USB device found. Plug in the board "
                          "(flashed with the MeshCore USB companion firmware - see docs/FLASHING.md).")
 
@@ -74,6 +84,8 @@ class MeshCoreRadio(RadioBackend):
         self._pending_acks: dict[str, int] = {}     # expected ACK code (hex) -> message row id
         self._probe_ids = itertools.count(random.randint(1, 0x3FFFFFFF))
         self._last_room_login = 0.0
+        from .discover import Discovery
+        self.discovery = Discovery(self)
 
     # ---- the library's event loop -------------------------------------------
     def _ensure_loop(self) -> asyncio.AbstractEventLoop:
@@ -112,9 +124,30 @@ class MeshCoreRadio(RadioBackend):
 
     # ---- connecting ------------------------------------------------------------
     async def _create_client(self, port: str) -> Any:
-        from meshcore import MeshCore
+        """Open the port once, then keep asking while the board boots.
 
-        return await MeshCore.create_serial(port, 115200)
+        Opening the port of a USB-serial ESP32 board (Heltec V3: CP2102) resets it, and it needs a few seconds to boot.
+        The library's own create_serial() asks for 2 s, then reopens the port with DTR changed, which resets the board
+        again, so it never finishes booting. Here the port stays open and the control lines are left alone."""
+        from meshcore import EventType, MeshCore
+        from meshcore.serial_cx import SerialConnection
+
+        mc = MeshCore(SerialConnection(port, 115200, cx_dly=0.1))
+        await mc.dispatcher.start()
+        try:
+            if await mc.connection_manager.connect() is None:
+                raise MeshCoreError(f"could not open {port}")
+            deadline = time.monotonic() + BOOT_WAIT_S
+            while time.monotonic() < deadline and not self._stop.is_set():
+                res = await mc.commands.send_appstart(timeout=2)
+                if res is not None and res.type != EventType.ERROR:
+                    return mc
+                await asyncio.sleep(0.5)
+        except BaseException:
+            await _quiet_disconnect(mc)
+            raise
+        await _quiet_disconnect(mc)
+        return None
 
     def _open(self, port: str) -> None:
         mc = self._run(self._create_client(port), timeout=40)

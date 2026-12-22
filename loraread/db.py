@@ -439,19 +439,29 @@ class Settings:
         "ollama_timeout_s": 45,
     }
 
-    def __init__(self, db: Database, defaults: dict[str, Any] | None = None) -> None:
+    # with two networks running, these live in one place (the Meshtastic database) and are read by both
+    SHARED_KEYS = ("home_lat", "home_lon", "home_alt", "ollama_host", "ollama_model", "ollama_timeout_s",
+                   "offline_alert_min", "low_battery_pct")
+
+    def __init__(self, db: Database, defaults: dict[str, Any] | None = None,
+                 shared: "Settings | None" = None) -> None:
         self.db = db
         self._lock = threading.Lock()
+        self.shared = shared
         if defaults:
             self.DEFAULTS = {**Settings.DEFAULTS, **defaults}   # per-network defaults
 
     def get(self, key: str, default: Any = None) -> Any:
+        if self.shared is not None and key in self.SHARED_KEYS:
+            return self.shared.get(key, default)
         row = self.db.one("SELECT value FROM app_settings WHERE key=?", (key,))
         if row is None:
             return self.DEFAULTS.get(key, default)
         return json.loads(row["value"])
 
     def set(self, key: str, value: Any) -> None:
+        if self.shared is not None and key in self.SHARED_KEYS:
+            return self.shared.set(key, value)
         self.db.execute(
             "INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             (key, json.dumps(value)),
@@ -461,4 +471,6 @@ class Settings:
         out = dict(self.DEFAULTS)
         for r in self.db.query("SELECT key, value FROM app_settings"):
             out[r["key"]] = json.loads(r["value"])
+        if self.shared is not None:
+            out.update({k: self.shared.get(k) for k in self.SHARED_KEYS})
         return out

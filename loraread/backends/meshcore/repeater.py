@@ -4,7 +4,8 @@ Repeater firmware is not a companion radio: it has a text console. Each command 
 board echoes what was typed, then answers on a line starting "  -> ". The echo and the reply to `password` both
 contain the password, so nothing read from the port is ever logged.
 
-This is for the bench, before the repeater goes up. Over the air, LoRaRead only monitors repeaters.
+This is for the bench, before the repeater goes up. `admin.RemoteConsole` speaks the same commands over the air,
+so `read()`, `validate()` and `apply()` work for a repeater that is already up too.
 """
 from __future__ import annotations
 
@@ -65,6 +66,9 @@ class Console:
 
     def get(self, key: str) -> str:
         return self.command(f"get {key}").removeprefix(">").strip()
+
+    def reboot(self) -> None:
+        self.ser.write(b"reboot\r")        # no reply: the board restarts
 
 
 def read(console: Console) -> dict:
@@ -155,7 +159,7 @@ def apply(console: Console, changes: dict, clock: Callable[[], float] = time.tim
         freq, bw, sf, cr = wanted["radio"]
         console.command(f"set radio {freq:g},{bw:g},{sf},{cr}")
         applied.append(("radio", list(old_radio), list(wanted["radio"])))
-        console.ser.write(b"reboot\r")        # no reply: the board restarts
+        console.reboot()
     return applied
 
 
@@ -165,7 +169,7 @@ class FakeRepeaterSerial:
     def __init__(self, state: dict | None = None) -> None:
         self.state = state if state is not None else {
             "role": "repeater", "name": "New Repeater", "lat": "0.0", "lon": "0.0", "radio": "915.000,250.000,10,5",
-            "tx": "22", "password": "password", "guest.password": "", "rebooted": 0}
+            "tx": "22", "password": "password", "guest.password": "", "advert.interval": "0", "rebooted": 0}
         self.out = b""
 
     def reset_input_buffer(self) -> None:
@@ -181,6 +185,12 @@ class FakeRepeaterSerial:
             reply = "v1.19.0 (Build: demo)"
         elif line == "board":
             reply = "Heltec V4 (demo)"
+        elif line == "advert":
+            reply = "OK - Advert sent"
+        elif line == "discover.neighbors":
+            reply = "OK - Discover sent"
+        elif line == "clock":
+            reply = time.strftime("%H:%M - %d/%m/%Y UTC", time.gmtime())
         elif line == "reboot":
             s["rebooted"] += 1
             return

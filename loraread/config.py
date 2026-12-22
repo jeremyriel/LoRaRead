@@ -20,8 +20,10 @@ DEFAULTS: dict = {
         "tray": True,
     },
     "radio": {
-        "port": "",
+        "port": "",               # older single-port setting; meshtastic_port / meshcore_port are clearer
         "firmware": "auto",
+        "meshtastic_port": "",    # "" = find it: each likely port is asked what firmware it runs
+        "meshcore_port": "",
         "send_interval_s": 3.0,
         "reconnect_max_s": 30,
         "nodedb_sync_s": 60,

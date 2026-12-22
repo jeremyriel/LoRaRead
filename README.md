@@ -36,7 +36,8 @@ and shows it all in a fast web dashboard you can open from any device on your Ta
 
 ## Features
 
-- **Meshtastic or MeshCore:** it detects what the board runs and keeps a separate history for each. See [docs/MESHCORE.md](docs/MESHCORE.md).
+- **Meshtastic and MeshCore, at the same time:** plug in one of each. It works out which board runs what, keeps a separate history for each,
+  and a flip switch at the top picks the network the tabs show. MeshCore repeaters can be managed over the air. See [docs/MESHCORE.md](docs/MESHCORE.md).
 - **Logs everything:** channel broadcasts and DMs, nodes, positions, telemetry, NeighborInfo and traceroutes, with SNR/RSSI/hops, in a local SQLite database.
 - **Answers DMs, only DMs, and only to the sender:**
   - **Auto-reply:** a random friendly phrase from 20 editable ones.
@@ -103,7 +104,7 @@ Connecting the board needs no wiring: antenna on, USB-C in. See [docs/HARDWARE.m
 | [Hardware](docs/HARDWARE.md) | The Heltec V3, what to buy, how to connect it, antenna and placement tips, other boards |
 | [Flashing](docs/FLASHING.md) | Meshtastic web flasher and command line, first-boot region setup, troubleshooting |
 | [User guide](docs/USER_GUIDE.md) | Every tab and control, modes, ★/◆ nodes, link checks, signal levels |
-| [MeshCore](docs/MESHCORE.md) | Flashing, contacts, repeaters, room servers, and how it differs from Meshtastic |
+| [MeshCore](docs/MESHCORE.md) | Two radios at once, flashing, contacts, repeaters (incl. remote admin), room servers, and how it differs from Meshtastic |
 | [Local LLM](docs/LLM.md) | Ollama setup, choosing a model, prompts, guard rails, reply filter, status commands |
 | [Always-on](docs/ALWAYS_ON.md) | Start at login, power settings, unattended reboots, systemd service |
 | [Remote access](docs/TAILSCALE.md) | Opening LoRaRead from your phone with Tailscale |

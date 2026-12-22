@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.2.0: Discover MeshCore nodes
+
+- **Discover nodes** (Nodes tab, MeshCore): one scan that finds the repeaters and sensors in direct range (a zero-hop discover request,
+  with the SNR each side heard), then walks outward through repeaters' neighbour lists, 1 to 3 repeaters out. Repeaters you administer
+  run their own discover first, so a well-placed repeater does the finding. Optionally announce this radio to neighbours or the whole mesh,
+  and add repeaters found as contacts so the scan can go through them. Results go into the node list and the Network graph.
+- Tested against the simulated mesh. Not yet tested on real hardware.
+
+## 2.1.0: Meshtastic and MeshCore at the same time
+
+- **Both radios at once:** plug in a Meshtastic board and a MeshCore companion together. LoRaRead asks each USB port what firmware it runs
+  and gives it to the matching radio, so two boards with the same USB chip (for example two Heltec V3s) just work. Fix a port with
+  `[radio] meshtastic_port` / `meshcore_port`, or run one network with `networks = ["meshtastic"]` in `config.toml`.
+- **Flip switch:** a see-saw rocker at the top picks the network every tab shows. A lamp beside each side shows that radio's link
+  (green connected, amber connecting or released, red error, grey no board), and a dot marks new messages on the other side.
+- **Dashboard:** a column for each network (radio, mode, counts, ★ nodes and their last check) and one recent-messages feed across both.
+- **Remote admin for MeshCore repeaters** (node card → Remote admin): read settings over the air, change name, position, TX power, advert
+  interval and radio settings, sync its clock, send an advert, reboot, and change the admin or guest password. Writes need manual control.
+- **Shared and separate settings:** home position, Ollama host and model, and alert thresholds are shared. Reply mode, reply filter, persona,
+  canned phrases and link checks stay per network. Manual control is per network.
+- **One LLM at a time:** the two networks take turns with Ollama, so a CPU-only machine isn't asked for two replies at once.
+- **Flashing:** *Release radio ports* lets go of both radios and stops LoRaRead asking ports what they run (which would reset a board
+  in boot mode). A USB repeater being set up no longer needs the radios released.
+- `--network` now takes `both` (default), `meshtastic` or `meshcore`. `--demo` simulates both meshes at once.
+- Tested against simulated radios. Not yet tested with two real boards.
+
 ## 2.0.0: MeshCore support
 
 - **Two networks:** LoRaRead now works with a board running **MeshCore** (USB companion firmware) as well as Meshtastic. It detects which

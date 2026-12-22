@@ -9,6 +9,7 @@ import difflib
 import json
 import logging
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -18,6 +19,10 @@ from .base import ReplyContext, truncate_bytes
 from .topics import TOPIC_RULE, blocked_topic, redirect
 
 log = logging.getLogger(__name__)
+
+# Both networks share one Ollama on a CPU-only machine: two requests at once would each run at half speed, so they
+# take turns.
+CHAT_LOCK = threading.Lock()
 
 # "I'm a bot" style non-answers. A 1B model copies these from its history, so they are left out of the history and
 # a reply that is only this is asked again.
@@ -140,7 +145,7 @@ class OllamaResponder:
             "options": options,
         }).encode()
         req = urllib.request.Request(f"{self._host()}/api/chat", data=body, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=float(self._get("ollama_timeout_s") or 45)) as r:
+        with CHAT_LOCK, urllib.request.urlopen(req, timeout=float(self._get("ollama_timeout_s") or 45)) as r:
             return r.status, json.loads(r.read())
 
     def reply(self, ctx: ReplyContext, meta: dict | None = None) -> str | None:

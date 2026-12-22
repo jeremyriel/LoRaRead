@@ -60,15 +60,23 @@ class Tray:
         self._unsub = None
 
     # -------------------------------------------------------------- state
-    def _radio_state(self) -> str:
+    def _radios(self) -> dict:
+        stacks = getattr(self.core, "stacks", None) or {"meshtastic": self.core}
+        return {net: st.radio for net, st in stacks.items()}
+
+    def _radio_state(self, net: str | None = None) -> str:
         try:
-            return RADIO_TEXT.get(self.core.radio.state, self.core.radio.state)
+            radio = self._radios()[net] if net else self.core.radio
+            return RADIO_TEXT.get(radio.state, radio.state)
         except Exception:
             return "unknown"
 
     def _title(self) -> str:
+        from .backends import NETWORK_NAMES
+
         demo = " (demo)" if self.core.cfg.get("demo") else ""
-        return f"{APP_NAME}{demo} - radio {self._radio_state()}"
+        radios = ", ".join(f"{NETWORK_NAMES.get(n, n)} {self._radio_state(n)}" for n in self._radios())
+        return f"{APP_NAME}{demo} - {radios}"
 
     def _on_event(self, evt: dict) -> None:
         if evt.get("type") == "radio" and self._icon is not None:
@@ -77,6 +85,10 @@ class Tray:
                 self._icon.update_menu()
             except Exception:
                 log.debug("tray refresh failed", exc_info=True)
+
+    def _names(self) -> list[tuple[str, str]]:
+        from .backends import NETWORK_NAMES
+        return [(n, NETWORK_NAMES.get(n, n)) for n in self._radios()]
 
     # -------------------------------------------------------------- actions
     def _open(self, *_):
@@ -118,7 +130,8 @@ class Tray:
             Item(f"Open {APP_NAME}", self._open, default=True),
             Item("Open in browser", self._browser),
             Menu.SEPARATOR,
-            Item(lambda _: f"Radio: {self._radio_state()}", None, enabled=False),
+            *[Item(lambda _, n=net: f"{name}: {self._radio_state(n)}", None, enabled=False)
+              for net, name in self._names()],
             Item("Start at login", self._toggle_autostart, checked=self._autostart_on),
             Menu.SEPARATOR,
             Item(f"Quit {APP_NAME}", self._quit),

@@ -13,8 +13,9 @@ ui_mode = "app"            # "app" = its own window (Edge/Chrome app mode, no ta
 tray = true                # icon in the Windows tray / macOS menu bar while LoRaRead runs (open, start at login, quit)
 
 [radio]
-port = ""                  # "" = auto-detect (CP210x/CH34x/ESP32 USB). Or e.g. "COM5", "/dev/ttyUSB0"
-firmware = "auto"          # what the board runs: "auto" (ask it), "meshtastic" or "meshcore"
+networks = ["meshtastic", "meshcore"]   # which radios to run; both can be plugged in at once
+meshtastic_port = ""       # "" = find it: each likely USB port is asked what firmware it runs. Or e.g. "COM4", "/dev/ttyUSB0"
+meshcore_port = ""         # the same for the MeshCore USB companion, e.g. "COM5"
 send_interval_s = 3.0      # minimum gap between transmissions (airtime courtesy)
 reconnect_max_s = 30       # max back-off between reconnect attempts
 nodedb_sync_s = 60         # how often to mirror the radio's node DB into SQLite

@@ -67,8 +67,9 @@ class RadioBackend:
         self._last_tx = 0.0
         self._send_interval = float(cfg["radio"].get("send_interval_s", 3.0))
         self.probe_handler: Callable[..., bool] | None = None  # set by core: LinkTester.on_routing
-        # set by core: looks at the port before we connect. Returns None to go ahead, else why not.
-        self.port_check: Callable[["RadioBackend", str], str | None] | None = None
+        # which port to open: core sets a ports.PortAllocator shared by both networks' radios
+        from .ports import SinglePort
+        self.ports: Any = SinglePort(cfg)
         self.last_rx: float | None = None          # wall time of the last packet from the radio
         self._gap_start: float | None = None       # when we last lost the radio (for coverage-gap records)
         self._gap_reason = ""
@@ -134,23 +135,16 @@ class RadioBackend:
                 while self._paused.is_set() and not self._stop.wait(1):
                     pass
                 continue
-            port = self.cfg["radio"].get("port") or detect_port()
+            port = self.ports.claim(self.network)
+            if self._stop.is_set():
+                return
             if not port:
-                self._set_state("no_device", self.no_device_message)
+                self._set_state("no_device", self.ports.hint(self.network) or self.no_device_message)
                 self._stop.wait(min(backoff, 5))
                 continue
             self.port = port
             self._set_state("connecting")
             self._lost.clear()
-            if self.port_check:
-                why_not = self.port_check(self, port)
-                if self._stop.is_set():      # the board runs other firmware: this backend is being replaced
-                    return
-                if why_not:
-                    self._set_state("error", why_not)
-                    self._stop.wait(backoff)
-                    backoff = min(max_backoff, backoff * 2)
-                    continue
             try:
                 self._open(port)
                 self._after_connect()
@@ -163,6 +157,7 @@ class RadioBackend:
                 if "PermissionError" in msg or "Access is denied" in msg or "Resource busy" in msg:
                     msg = f"{port} is busy - close the other app, web client or serial monitor using it."
                 self._set_state("error", msg)
+                self.ports.release(port, self.network)      # ask the port again: it may run other firmware now
                 self._stop.wait(backoff)
                 backoff = min(max_backoff, backoff * 2)
                 continue
@@ -171,6 +166,7 @@ class RadioBackend:
             self._gap_start = self._gap_start or time.time()
             self._gap_reason = self._gap_reason or reason
             self._close()
+            self.ports.release(port, self.network)
             self.my_id = None
             self.connected_at = None
             if self._paused.is_set():

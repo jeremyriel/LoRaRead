@@ -90,7 +90,7 @@ Yes. LoRaRead is released under the **MIT License** by Jeremy Riel ([www.jeremyr
 
 ### It says the port is busy or "Access is denied"
 Only one program can use a serial port. Close the Meshtastic app or CLI, the web flasher, the Arduino IDE or any serial monitor. If you're flashing,
-use **Flash → Release radio port** first, then **Reconnect radio** afterwards.
+use **Flash → Release radio ports** first, then **Reconnect radios** afterwards.
 
 ### It's connected, but no other nodes show up
 - Is the **region** set? (A red "REGION NOT SET" in the top bar means no.)
@@ -203,8 +203,9 @@ In `data/loraread.db` (SQLite) next to the app. Back up by copying `data/` while
 Yes, with the USB companion firmware. See [MESHCORE.md](MESHCORE.md).
 
 ### Can I run two radios?
-One LoRaRead instance talks to one radio at a time. To run two, use two copies of the folder, each with its own `config.toml` (a different `[web] port`
-and `[radio] port`).
+Yes: one Meshtastic and one MeshCore board at the same time. Plug both in; LoRaRead works out which is which, and the flip switch at the top
+picks the network the tabs show. See [MESHCORE.md](MESHCORE.md#two-radios-at-once). Two radios of the *same* network need two copies of the
+folder, each with its own `config.toml` (a different `[web] port` and `meshtastic_port`).
 
 ### The page looks out of date after an update
 Press **Ctrl+F5** once. The dashboard also tells you when a newer page is available.

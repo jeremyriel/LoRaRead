@@ -166,8 +166,10 @@ open_browser = true        # open the window at start
 ui_mode = "app"            # "app" = its own window (Edge/Chrome app mode); "browser" = a normal tab
 
 [radio]
-port = ""                  # "" = auto-detect, or "COM5", "/dev/ttyUSB0", "none" (no radio)
-firmware = "auto"          # "auto" (ask the board), "meshtastic" or "meshcore"
+networks = ["meshtastic", "meshcore"]   # which radios to run (both can be plugged in at once)
+meshtastic_port = ""       # "" = find it (each likely USB port is asked what it runs), or "COM4", "/dev/ttyUSB0"
+meshcore_port = ""         # the same for the MeshCore USB companion
+port = ""                  # older single-port setting; "none" = no radio
 send_interval_s = 3.0      # minimum gap between transmissions (airtime courtesy)
 reconnect_max_s = 30       # longest wait between reconnect attempts
 nodedb_sync_s = 60         # how often to copy the radio's node list into the database

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import hashlib
 import json
 import logging
@@ -16,6 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import APP_NAME, __version__, radioconfig
+from ..backends import NETWORK_NAMES
 from ..exporters import FORMATS, export
 from ..geo import bearing_deg, haversine_km, valid_pos
 from ..responders.base import MAX_TEXT_BYTES
@@ -56,9 +59,69 @@ def _json_default(o: Any) -> Any:
     return str(o)
 
 
+# Which network a request is about: the browser sends X-LoRaRead-Net (or ?net=), set by the flip switch.
+NET: contextvars.ContextVar[str | None] = contextvars.ContextVar("loraread_net", default=None)
+STACK_ATTRS = {"db", "radio", "modes", "settings", "dispatcher", "probes", "netstatus", "home", "bus", "network"}
+
+
+class _NetMiddleware:
+    """Plain ASGI (not BaseHTTPMiddleware), so the context variable reaches the endpoint, sync or async."""
+
+    def __init__(self, app, nets: Any) -> None:
+        self.app, self.nets = app, nets
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        net = None
+        for k, v in scope.get("headers") or []:
+            if k == b"x-loraread-net":
+                net = v.decode("latin-1").strip().lower()
+        if net is None:
+            from urllib.parse import parse_qs
+            q = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("net")
+            net = q[0].strip().lower() if q else None
+        if net and scope["type"] == "http" and scope.get("path", "").startswith("/api/") and net not in self.nets():
+            what = NETWORK_NAMES.get(net)
+            msg = f"{what} is turned off in config.toml ([radio] networks)." if what else f"unknown network {net!r}"
+            body = json.dumps({"error": msg}).encode()
+            await send({"type": "http.response.start", "status": 404,
+                        "headers": [(b"content-type", b"application/json")]})
+            await send({"type": "http.response.body", "body": body})
+            return
+        token = NET.set(net or None)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            NET.reset(token)
+
+
+class _NetView:
+    """core, as seen by one request: the per-network parts (database, radio, modes, settings...) come from the
+    stack the request names; everything else from core itself. Works with a plain object too (tests)."""
+
+    def __init__(self, core) -> None:
+        self._core = core
+
+    def stack(self, net: str | None = None):
+        stacks = getattr(self._core, "stacks", None)
+        if not stacks:
+            return self._core
+        net = net or NET.get()
+        if net is None:
+            return self._core.stack
+        if net not in stacks:
+            raise HTTPException(404, f"{NETWORK_NAMES.get(net, net)} is not running.")
+        return stacks[net]
+
+    def __getattr__(self, name: str):
+        if name in STACK_ATTRS:
+            return getattr(self.stack(), name)
+        return getattr(self._core, name)
+
+
 class _Current:
-    """Looks up core.<name> on every use: the database, radio, modes and settings are replaced when the board
-    turns out to run the other firmware."""
+    """Looks up core.<name> on every use, for the network the current request is about."""
 
     def __init__(self, core, name: str) -> None:
         self._core, self._name = core, name
@@ -68,7 +131,13 @@ class _Current:
 
 
 def create_app(core, hosts: list[str] | None = None, port: int | None = None) -> FastAPI:
+    real = core
+    core = _NetView(real)
     db, radio, modes, settings = (_Current(core, n) for n in ("db", "radio", "modes", "settings"))
+
+    def stacks() -> dict:
+        """network -> stack, for everything running (a plain test object counts as Meshtastic)."""
+        return dict(getattr(real, "stacks", None) or {getattr(real.radio, "network", "meshtastic"): real})
 
     # ------------------------------------------------------------------ websocket hub
     clients: set[asyncio.Queue] = set()
@@ -84,6 +153,7 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
             unsub()
 
     app = FastAPI(title=APP_NAME, version=__version__, docs_url="/api/docs", redoc_url=None, lifespan=lifespan)
+    app.add_middleware(_NetMiddleware, nets=lambda: list(stacks()))
 
     def forward(evt: dict) -> None:
         loop = loop_holder.get("loop")
@@ -109,7 +179,8 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
             while True:
                 msg = json.loads(await sock.receive_text())
                 if msg.get("type") == "touch":
-                    modes.touch()
+                    st = stacks().get(msg.get("net") or "") or core.stack()
+                    st.modes.touch()
         except (WebSocketDisconnect, RuntimeError, ValueError):
             pass
         finally:
@@ -138,11 +209,12 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
         except Exception as e:
             raise HTTPException(400, str(e))
 
-    def enrich_node(n: dict, home, now: float) -> dict:
+    def enrich_node(n: dict, home, now: float, st=None) -> dict:
+        st = st or core.stack()
         n = dict(n)
         n.pop("contact_json", None)          # radio-internal record
-        if radio.network == "meshcore":
-            n["has_password"] = db.get_secret(n["node_id"]) is not None
+        if getattr(st.radio, "network", "meshtastic") == "meshcore":
+            n["has_password"] = st.db.get_secret(n["node_id"]) is not None
         lat, lon = n.get("lat"), n.get("lon")
         if n.get("is_self") and not valid_pos(lat, lon) and home:
             n["lat"], n["lon"], n["pos_is_home"] = home[0], home[1], True
@@ -154,8 +226,8 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
             n["distance_km"] = None
         age = now - n["last_seen"] if n.get("last_seen") else None
         n["age_s"] = age
-        off_min = float(settings.get("offline_alert_min") or 60)
-        low = float(settings.get("low_battery_pct") or 20)
+        off_min = float(st.settings.get("offline_alert_min") or 60)
+        low = float(st.settings.get("low_battery_pct") or 20)
         alerts = []
         if n.get("is_mine") and not n.get("is_self"):
             if age is None or age > off_min * 60:
@@ -165,8 +237,17 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
         n["alerts"] = alerts
         return n
 
+    def network_brief(st) -> dict:
+        """What the switch lamps and the Dashboard columns need about one network."""
+        r = st.radio
+        return {"network": getattr(r, "network", "meshtastic"), "radio": r.status(), "mode": st.modes.state(),
+                "reply_filter": st.settings.get("reply_filter") or "all"}
+
     def status() -> dict:
+        ports = getattr(real, "ports", None)
         return {
+            "networks": {n: network_brief(st) for n, st in stacks().items()},
+            "ports": ports.status() if hasattr(ports, "status") else None,
             "app": APP_NAME, "version": __version__, "radio": radio.status(), "mode": modes.state(),
             "stats": db.stats(), "home": core.home(), "hosts": hosts or [], "port": port,
             "gaps": db.list_gaps(10),
@@ -441,9 +522,41 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
 
     @app.post("/api/radio/release")
     def api_radio_release(request: Request, body: dict = Body(default={})):
-        """Free the USB serial port for a firmware flasher (release=true), or reconnect (release=false)."""
+        """Free the USB serial ports for a firmware flasher (release=true), or reconnect (release=false).
+        With two radios, both let go and LoRaRead stops asking ports what they run until Reconnect."""
         require_local(request)
-        return radio.release(bool(body.get("release", True)))
+        paused = bool(body.get("release", True))
+        if hasattr(real, "release_ports"):
+            states = real.release_ports(paused)
+            return states.get(NET.get() or real.stack.network) or next(iter(states.values()))
+        return radio.release(paused)
+
+    @app.get("/api/overview")
+    def api_overview(limit: int = Query(40, le=200)):
+        """Dashboard: every network's status column, and one recent-message feed across them."""
+        cols, feed, now = {}, [], time.time()
+        for net, st in stacks().items():
+            home = st.home()
+            mine = [enrich_node(n, home, now, st) for n in st.db.list_nodes() if n.get("is_mine")]
+            try:
+                summary = st.probes.summary(24) if getattr(st, "probes", None) else {}
+            except Exception:
+                summary = {}
+            cols[net] = {**network_brief(st), "name": NETWORK_NAMES.get(net, net), "stats": st.db.stats(),
+                         "gaps": st.db.list_gaps(3), "mine": mine, "probes": summary,
+                         "alerts": sum(len(n["alerts"]) for n in mine)}
+            names: dict[str, str] = {}
+            for r in st.db.conversation_messages("all", st.radio.my_id, limit=limit):
+                for k in ("from_id", "to_id"):
+                    nid = r.get(k)
+                    if nid and nid not in names:
+                        names[nid] = st.db.node_name(nid)
+                r["from_name"] = r.get("sender_name") or names.get(r["from_id"], r["from_id"])
+                r["to_name"] = names.get(r["to_id"], r["to_id"])
+                r["net"] = net
+                feed.append(r)
+        feed.sort(key=lambda r: r.get("rx_time") or 0, reverse=True)
+        return {"networks": cols, "messages": feed[:limit]}
 
     @app.get("/api/netstatus")
     def api_netstatus():
@@ -553,6 +666,16 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
         applied = await mesh_call(lambda r: mc.apply(r, changes))
         for field, old, new in applied:
             db.log_setting("radio", field, old, new)
+        new = {f: n for f, _, n in applied}
+        if radio.my_id and ("name" in new or "position" in new):   # this radio's own row in the lists
+            fields = {}
+            if new.get("name"):
+                fields.update(long_name=new["name"], short_name=new["name"][:16])
+            if new.get("position"):
+                fields.update(lat=new["position"][0], lon=new["position"][1], pos_time=time.time())
+            if fields:
+                db.upsert_node(radio.my_id, **fields)
+                publish_node(radio.my_id)
         core.bus.publish("radio", radio.status())
         return {"applied": [{"field": f, "old": o, "new": n} for f, o, n in applied]}
 
@@ -571,6 +694,38 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
         require_manual()
         await mesh_call(lambda r: mc.advert(r, bool(body.get("flood"))))
         return {"ok": True}
+
+    # Discovering nodes is a diagnostic like a ping: it needs no manual mode. Adding repeaters as contacts and
+    # announcing this radio only happen when the user ticks them for this scan.
+    @app.get("/api/meshcore/discover")
+    def api_discover_status():
+        require_network("meshcore")
+        return core.radio.discovery.status()
+
+    @app.post("/api/meshcore/discover")
+    def api_discover(body: dict = Body(default={})):
+        from ..backends.meshcore.discover import DiscoveryBusy
+        require_network("meshcore")
+        require_radio()
+        try:
+            depth = int(body.get("depth", 2))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "depth must be a number from 1 to 4")
+        if modes.manual:
+            modes.touch()
+        try:
+            return core.radio.discovery.start(depth=depth, advert=str(body.get("advert") or "none"),
+                                              add_contacts=bool(body.get("add_contacts")),
+                                              remote_scan=body.get("remote_scan", True) is not False)
+        except DiscoveryBusy as e:
+            raise HTTPException(409, str(e))
+        except (RuntimeError, ValueError) as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/meshcore/discover/cancel")
+    def api_discover_cancel():
+        require_network("meshcore")
+        return core.radio.discovery.cancel()
 
     @app.post("/api/meshcore/reboot")
     async def api_mc_reboot():
@@ -592,10 +747,17 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
         demo = getattr(core.radio, "demo_ports", None)
         if port not in [p["device"] for p in (demo if demo is not None else list_serial_ports())]:
             raise HTTPException(400, "Choose one of the serial ports listed.")
-        if not (radio.state in ("paused", "disabled") or (radio.state == "connected" and radio.port != port)):
+        ports = getattr(real, "ports", None)
+        if hasattr(ports, "owner"):
+            if port in ports.owner:
+                raise HTTPException(409, f"LoRaRead's {NETWORK_NAMES.get(ports.owner[port], '')} radio is using "
+                                         "that port. Choose the repeater's port.")
+        elif not (radio.state in ("paused", "disabled") or (radio.state == "connected" and radio.port != port)):
             raise HTTPException(409, "LoRaRead may be using that port. Press Release radio port first.")
         if not repeater_lock.acquire(blocking=False):
             raise HTTPException(409, "Already talking to the repeater.")
+        hold = ports.hold(port) if hasattr(ports, "hold") else contextlib.nullcontext()
+        hold.__enter__()                 # the radios don't probe ports while we talk to the repeater
         try:
             if demo is not None:         # demo mode: a pretend repeater
                 state = demo_repeater.get("state")
@@ -612,6 +774,7 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
         except (rp.RepeaterError, ValueError, OSError) as e:
             raise HTTPException(400, str(e))
         finally:
+            hold.__exit__(None, None, None)
             repeater_lock.release()
 
     @app.post("/api/repeater/read")
@@ -630,6 +793,168 @@ def create_app(core, hosts: list[str] | None = None, port: int | None = None) ->
             db.log_setting("repeater", field, old, new)
         return {"applied": [{"field": f, "old": o, "new": n} for f, o, n in applied],
                 "rebooting": any(f == "radio" for f, _, _ in applied)}
+
+    # ------------------------------------------------------------------ administer a repeater that is up (over the air)
+    # Each request logs in with the saved admin password and sends console commands as CLI messages. One at a
+    # time, on its own thread (a read is ~10 round trips), so the radio's send queue and auto-replies keep going.
+    admin_lock = threading.Lock()
+    admin_consoles: dict[str, Any] = {}
+    ADMIN_FIELDS = ("name", "lat", "lon", "freq", "bw", "sf", "cr", "tx_power")
+
+    def remote_admin(node_id: str, work):
+        from ..backends.meshcore import admin as ad
+        from ..backends.meshcore import repeater as rp
+        from ..backends.meshcore.radio import MeshCoreError
+
+        require_network("meshcore")
+        require_radio()
+        n = node_or_404(node_id)
+        if not ad.is_admin_target(n):
+            raise HTTPException(400, "Remote admin is for repeaters.")
+        if n.get("contact_state") != "approved":
+            raise HTTPException(400, "Add the repeater as a contact first (Nodes tab).")
+        if db.get_secret(node_id) is None:
+            raise HTTPException(400, "Save the repeater's admin password first.")
+        if not admin_lock.acquire(blocking=False):
+            raise HTTPException(409, "Already talking to a repeater over the air. Wait for it to finish.")
+        try:
+            backend = core.radio
+            console = admin_consoles.get(node_id)
+            if console is None or console.radio is not backend:
+                console = admin_consoles[node_id] = ad.RemoteConsole(backend, node_id)
+            return work(console)
+        except HTTPException:
+            raise
+        except (rp.RepeaterError, MeshCoreError, ValueError) as e:
+            raise HTTPException(400, str(e))
+        finally:
+            admin_lock.release()
+
+    def remote_read(console) -> dict:
+        from ..backends.meshcore import repeater as rp
+
+        out = rp.read(console)
+        for key, cmd in (("clock", "clock"), ("advert_interval", "get advert.interval")):
+            try:                          # extras: older firmware may not know them
+                out[key] = console.command(cmd).removeprefix(">").strip()
+            except Exception:
+                out[key] = None
+        return out
+
+    def log_repeater(node_id: str, applied) -> None:
+        name = db.node_name(node_id)
+        for field, old, new in applied:
+            db.log_setting(f"repeater {name}", field, old, new)
+
+    @app.get("/api/meshcore/repeaters/{node_id}/settings")
+    def api_remote_read(node_id: str):
+        """Read a repeater's settings over the air. Works in any mode: it changes nothing."""
+        return remote_admin(node_id, remote_read)
+
+    @app.post("/api/meshcore/repeaters/{node_id}/settings")
+    def api_remote_apply(node_id: str, body: dict = Body(...)):
+        from ..backends.meshcore import repeater as rp
+
+        require_manual()
+        raw = body.get("changes") or {}
+        changes = {k: raw[k] for k in ADMIN_FIELDS if k in raw}
+        interval = raw.get("advert_interval")
+        if interval not in (None, ""):
+            interval = int(interval)
+            if interval != 0 and not 60 <= interval <= 240:
+                raise HTTPException(400, "advert interval: 0 (off) or 60-240 minutes")
+
+        def work(console):
+            applied = rp.apply(console, changes)
+            if interval not in (None, ""):
+                old = console.get("advert.interval")
+                if str(old) != str(interval):
+                    console.command(f"set advert.interval {interval}")
+                    applied.append(("advert_interval", old, interval))
+            rebooting = any(f == "radio" for f, _, _ in applied)
+            if not rebooting and any(f in ("name", "lat", "lon") for f, _, _ in applied):
+                # a repeater doesn't advertise after a rename: ask it to, so the companion's contact (and so the name
+                # every list shows) catches up now, not at its next scheduled advert
+                try:
+                    console.command("advert")
+                except Exception:
+                    log.info("the repeater did not confirm the advert after the change")
+            return applied, rebooting, (None if rebooting else remote_read(console))
+
+        applied, rebooting, after = remote_admin(node_id, work)
+        log_repeater(node_id, applied)
+        new = {f: n for f, _, n in applied}
+        if new.get("name"):
+            db.upsert_node(node_id, long_name=new["name"], short_name=new["name"][:16])
+        if "lat" in new or "lon" in new:
+            n = db.get_node(node_id) or {}
+            db.upsert_node(node_id, lat=new.get("lat", n.get("lat")), lon=new.get("lon", n.get("lon")), pos_time=time.time())
+        if new:
+            publish_node(node_id)
+        return {"applied": [{"field": f, "old": o, "new": n} for f, o, n in applied], "rebooting": rebooting,
+                "settings": after}
+
+    @app.post("/api/meshcore/repeaters/{node_id}/{action}")
+    def api_remote_action(node_id: str, action: str, body: dict = Body(default={})):
+        from ..backends.meshcore import repeater as rp
+
+        if action not in ("reboot", "clock", "advert", "password"):
+            raise HTTPException(404, "unknown action")
+        require_manual()
+        if action == "password":
+            return remote_password(node_id, body)
+
+        def work(console):
+            if action == "reboot":
+                console.reboot()
+                return "rebooting"
+            if action == "advert":
+                return console.command("advert")
+            try:
+                return console.command(f"time {int(time.time())}")
+            except rp.RepeaterError as e:
+                if "backwards" in str(e):
+                    return "its clock is already ahead of this computer's; left alone"
+                raise
+
+        reply = remote_admin(node_id, work)
+        log_repeater(node_id, [(action, None, "sent")])
+        return {"ok": True, "reply": reply}
+
+    def remote_password(node_id: str, body: dict) -> dict:
+        """Change the admin or guest password. Typed twice and confirmed; never logged or sent back."""
+        from ..backends.meshcore import repeater as rp
+
+        which = body.get("which")
+        if which not in ("admin", "guest"):
+            raise HTTPException(400, "which must be admin or guest")
+        password, confirm = str(body.get("password") or ""), str(body.get("confirm") or "")
+        if not body.get("understood"):
+            raise HTTPException(400, "Tick the box: a mistyped admin password locks you out of the repeater.")
+        if password != confirm:
+            raise HTTPException(400, "The two passwords don't match.")
+        try:
+            rp.validate({f"{which}_password": password})
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if which == "guest" and password == db.get_secret(node_id):
+            raise HTTPException(400, "The guest password must differ from the admin password.")
+
+        def work(console):
+            if which == "admin":
+                console.command(f"password {password}")
+                db.set_secret(node_id, password)        # the repeater took it: from now on this is the login
+                try:
+                    asyncio.run_coroutine_threadsafe(console.login(), core.radio._ensure_loop()).result(60)
+                    return True
+                except Exception:
+                    return False
+            console.command(f"set guest.password {password}")
+            return True
+
+        verified = remote_admin(node_id, work)
+        log_repeater(node_id, [(f"{which}_password", "********", "changed")])
+        return {"ok": True, "verified": verified}
 
     # ------------------------------------------------------------------ export
     @app.get("/api/export")

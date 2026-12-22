@@ -21,7 +21,7 @@ steps, live port detection, and a button that frees the USB port for the flasher
 
 1. **Plug in the board.** In LoRaRead's **Flash** tab the port shows up with a ✅. Otherwise check Device Manager (Windows)
    or `ls /dev/tty*` (macOS/Linux).
-2. **Free the port.** Only one program can use it at a time. In LoRaRead press **Flash → Release radio port**, or stop LoRaRead
+2. **Free the port.** Only one program can use it at a time. In LoRaRead press **Flash → Release radio ports**, or stop LoRaRead
    (Settings → Stop LoRaRead). Also close the Meshtastic app, any serial monitor, and the Meshtastic CLI.
 3. Open **<https://flasher.meshtastic.org>**.
 4. **Device:** *Heltec V3*. **Firmware:** the newest **stable** release (avoid alpha/beta for a base station).
@@ -31,7 +31,7 @@ steps, live port detection, and a button that frees the USB port for the flasher
 6. **If it can't connect** or stalls at "Connecting…": put the board in **bootloader mode**. Hold **PRG**, tap **RST**, release **PRG**, then
    try again. (Some cables and hubs also cause this, so try a port directly on the computer.)
 7. Wait 1–2 minutes. When the OLED shows the Meshtastic boot screen, you're done.
-8. **Reconnect LoRaRead:** press **Flash → Reconnect radio** (or start LoRaRead again).
+8. **Reconnect LoRaRead:** press **Flash → Reconnect radios** (or start LoRaRead again).
 
 ## Option B: command line (esptool)
 
