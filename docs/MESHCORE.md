@@ -80,7 +80,7 @@ Nodes tab → **Discover nodes** (with the switch on MeshCore). It finds nodes i
    Chat nodes and room servers never answer this. They only show up when they send an advert.
 2. **Announce this radio** (optional). An advert to neighbours only, or flooded across the whole mesh, so distant companions can add you
    and DM you. Their own adverts then reach you the same way.
-3. **Further out** (*How far* = 1 to 3 repeaters out). LoRaRead logs in to each repeater it can reach, using the saved password or else a
+3. **Further out** (*How far* = 1 to 6 repeaters out). LoRaRead logs in to each repeater it can reach, using the saved password or else a
    blank guest login. It reads that repeater's **neighbour list** (the repeaters it hears directly), then asks those repeaters in turn.
    - A repeater whose **admin** password you saved first runs its own discover (`discover.neighbors`) so its list is fresh. A
      well-placed repeater, such as one in the attic with a good antenna, finds much more than the desk radio can.
@@ -89,7 +89,10 @@ Nodes tab → **Discover nodes** (with the switch on MeshCore). It finds nodes i
      and 5 contact slots are always left free.
 
 Everything found goes into the node list (as *not added* until you add it) and the Network graph. A node first found by a scan shows its ID
-until its next advert brings its name. A scan asks at most 12 repeaters and stops after 15 minutes; **Stop** ends it early.
+until its next advert brings its name. A scan to 1 or 2 repeaters out asks at most 12 repeaters and stops after 15 minutes. Deeper scans may ask more and run longer
+(3 out: 20 repeaters / 25 min, 4: 30 / 35, 5: 40 / 45, 6: 50 / 60). Nearer repeaters are asked first, and each repeater's
+strongest neighbours come first, so a limit cuts off the far, weak end. **Stop** ends a scan early. A deep scan uses shared airtime
+for many minutes: run it now and then, not on a schedule.
 Repeaters accept only 4 discover requests per 2 minutes, so LoRaRead waits 30 s between scans.
 
 A scan is a diagnostic like a ping, so it doesn't need manual mode. It transmits only what you choose: one discover request, plus the

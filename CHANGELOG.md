@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1
+
+- **Discover nodes reaches further:** *How far* now goes up to 6 repeaters out. Deeper scans may ask more repeaters and run longer
+  (up to 50 repeaters and 60 minutes at 6 out), and the panel warns about the airtime a deep scan uses.
+
 ## 2.2.0: Discover MeshCore nodes
 
 - **Discover nodes** (Nodes tab, MeshCore): one scan that finds the repeaters and sensors in direct range (a zero-hop discover request,

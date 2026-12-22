@@ -133,3 +133,12 @@ def test_walk_never_asks_chat_nodes(mesh, monkeypatch):
     st = run(mesh, depth=3)
     assert nid("d4de3100e5f6") in found(st)                    # West Loop T1000, a chat node in Pilsen's list
     assert nid("d4de3100e5f6") not in logins and nid(PILSEN) in logins
+
+
+def test_deep_scans_get_more_room_and_depth_is_capped(mesh):
+    assert wait_for(lambda: mesh.radio.state == "connected")
+    st = run(mesh, depth=99, add_contacts=True)
+    assert st["options"]["depth"] == dsc.MAX_DEPTH == 7
+    assert st["limits"] == {"repeaters": 50, "minutes": 60}
+    assert nid(HYDE_PARK) in found(st)
+    assert dsc.LIMITS[2][0] < dsc.LIMITS[4][0] < dsc.LIMITS[7][0]

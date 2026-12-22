@@ -604,6 +604,12 @@ function renderDiscover(st) {
     openNode(a ? a.dataset.open : tr.dataset.id);
   }));
 }
+const DISCOVER_LIMITS = { 4: "20 repeaters, 25 min", 5: "30 repeaters, 35 min", 6: "40 repeaters, 45 min", 7: "50 repeaters, 60 min" };
+$("#dDepth").onchange = () => {
+  const d = +$("#dDepth").value;
+  $("#dDeepNote").classList.toggle("hidden", d < 4);
+  $("#dLimit").textContent = DISCOVER_LIMITS[d] || "";
+};
 $("#dGo").onclick = async () => {
   const body = { depth: +$("#dDepth").value, advert: $("#dAdvert").value, remote_scan: $("#dRemote").checked, add_contacts: $("#dAdd").checked };
   try { renderDiscover(await api("/api/meshcore/discover", { method: "POST", body })); }

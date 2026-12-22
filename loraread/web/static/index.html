@@ -157,7 +157,7 @@
       <summary><b>Discover nodes</b> <span class="muted small" id="dSummary">find repeaters around you, then further out through them</span></summary>
       <p class="muted small">
         <b>Nearby:</b> a "who's there?" call that repeaters and sensors in direct range answer (chat nodes and rooms only show up when they advertise).
-        <b>Further out:</b> LoRaRead logs in to each repeater it can reach (saved password, or the guest login) and reads the repeaters it hears, then asks those in turn.
+        <b>Further out:</b> LoRaRead logs in to each repeater it can reach (saved password, or the guest login) and reads the repeaters it hears, then asks those in turn, up to 6 repeaters out.
         Repeaters you hold the admin password for look for their own neighbours first, so a well-placed repeater (an attic one with a good antenna) does most of the finding.
         Advertising this radio across the whole mesh lets distant friends add you too.
       </p>
@@ -167,7 +167,10 @@
             <option value="1">Nearby only</option>
             <option value="2" selected>+ their neighbours (1 repeater out)</option>
             <option value="3">2 repeaters out</option>
-            <option value="4">3 repeaters out (as far as allowed)</option>
+            <option value="4">3 repeaters out</option>
+            <option value="5">4 repeaters out (heavy airtime)</option>
+            <option value="6">5 repeaters out (heavy airtime)</option>
+            <option value="7">6 repeaters out: as far as it goes (heaviest)</option>
           </select>
         </label>
         <label>Announce this radio
@@ -180,6 +183,7 @@
       </div>
       <label class="chk"><input type="checkbox" id="dRemote" checked> Let repeaters I administer look for their neighbours first</label>
       <label class="chk"><input type="checkbox" id="dAdd"> Add repeaters it finds as contacts, so the scan can go through them (uses contact slots; 5 are always left free)</label>
+      <p class="small warn-text hidden" id="dDeepNote">A deep scan logs in to many repeaters and reads their lists, which uses shared airtime for many minutes (up to <span id="dLimit"></span>). Run it now and then, not on a schedule. Without "Add repeaters it finds as contacts", it can only go through repeaters already in your contacts.</p>
       <div class="dbar">
         <button class="btn primary" id="dGo" type="button">Discover</button>
         <button class="btn hidden" id="dStop" type="button">Stop</button>

@@ -36,11 +36,11 @@ ANSWER_TYPES = (2, 4)                         # repeaters and sensors answer a d
 DISCOVER_FILTER = sum(1 << t for t in ANSWER_TYPES)
 LISTEN_S = 15.0                               # answers come with a random delay (up to ~4x a retransmit delay)
 REMOTE_SCAN_WAIT_S = 15.0                     # a repeater's own discover, before its neighbour list is read
-MAX_DEPTH = 4
-MAX_ASKED = 12                                # repeaters asked for neighbours in one scan (airtime)
+MAX_DEPTH = 7                                 # 6 repeaters out
+# a deeper scan may ask more repeaters and run longer: (most repeaters asked, minutes)
+LIMITS = {1: (0, 5), 2: (12, 15), 3: (12, 15), 4: (20, 25), 5: (30, 35), 6: (40, 45), 7: (50, 60)}
 FREE_SLOTS_KEPT = 5                           # contact slots never filled by adding repeaters during a scan
 COOLDOWN_S = 30.0                             # repeaters accept only 4 discover requests per 2 minutes
-JOB_LIMIT_S = 15 * 60
 
 
 class DiscoveryBusy(RuntimeError):
@@ -86,6 +86,7 @@ class Discovery:
                 raise DiscoveryBusy(f"Wait {wait:.0f} s: repeaters answer only a few discover requests a minute.")
             self._cancel.clear()
             self._state = {"running": True, "started": time.time(), "finished": None, "error": None,
+                           "limits": {"repeaters": LIMITS[depth][0], "minutes": LIMITS[depth][1]},
                            "options": {"depth": depth, "advert": advert, "add_contacts": bool(add_contacts),
                                        "remote_scan": bool(remote_scan)},
                            "step": "Starting", "found": [], "asked": [], "skipped": [], "added": []}
@@ -135,7 +136,7 @@ class Discovery:
 
     # ---- the job (on the radio's event loop) ----------------------------------------
     async def _job(self, mc: Any, depth: int, advert: str, add_contacts: bool, remote_scan: bool) -> None:
-        deadline = time.time() + JOB_LIMIT_S
+        deadline = time.time() + LIMITS[depth][1] * 60
         try:
             if advert != "none":
                 self._step("Sending this radio's advert" + (" across the mesh" if advert == "flood" else ""))
@@ -243,9 +244,9 @@ class Discovery:
                 continue
             if (self.radio.db.get_node(nid) or {}).get("kind") not in (None, "repeater"):
                 continue                     # only repeaters keep neighbour lists
-            if asked >= MAX_ASKED:
+            if asked >= LIMITS[depth][0]:
                 self._add("skipped", {"node_id": nid, "name": self.radio.db.node_name(nid),
-                                      "reason": f"limit of {MAX_ASKED} repeaters a scan"})
+                                      "reason": f"limit of {LIMITS[depth][0]} repeaters for this scan"})
                 continue
             contact = await self._contact_for(mc, nid, add_contacts)
             if contact is None:
